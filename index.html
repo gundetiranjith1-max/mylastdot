@@ -8270,6 +8270,32 @@ html body #tld-tt-memory{
 @media(prefers-reduced-motion:reduce){.fdb-shake-button{transition:none}}
 </style>
 
+
+<style id="mld-nov27-polish">
+.life-dot-guide{position:relative;padding:12px 0;margin:10px 0;font-size:1rem!important;line-height:1.55;font-weight:600;color:var(--label)}
+.life-dot-guide:before,.life-dot-guide:after{content:"";display:block;height:2px;margin:8px 0;background:linear-gradient(90deg,transparent,#b88bea,#ffe29a,#b88bea,transparent);background-size:200% 100%;animation:dot-guide-glimmer 4s ease-in-out infinite}
+@keyframes dot-guide-glimmer{0%,100%{background-position:0% 50%;opacity:.65}50%{background-position:100% 50%;opacity:1}}
+@media(prefers-reduced-motion:reduce){.life-dot-guide:before,.life-dot-guide:after{animation:none}}
+.lj-bar+.lj-wrap{margin-top:8px}
+#memdot-screen [hidden]{display:none!important}
+.sd-conversation{display:flex;flex-direction:column;gap:18px;margin-top:20px;text-align:left}
+.sd-chat-item{box-sizing:border-box;width:94%;min-width:0;padding:14px;border:1px solid var(--hairline);border-radius:18px;background:var(--elev1);align-self:flex-start}
+.sd-chat-item.sent{align-self:flex-end;background:linear-gradient(135deg,rgba(165,112,230,.14),rgba(235,198,101,.08)),var(--elev1)}
+.sd-chat-meta,.sd-reply-context{font-size:.75rem;line-height:1.5;color:var(--label3);margin-bottom:8px}
+.sd-reply-context{border-left:3px solid #b88bea;padding:5px 8px;background:var(--elev2);border-radius:4px}
+.sd-history-words,.sd-message-text{white-space:pre-wrap;overflow-wrap:anywhere;text-align:left;line-height:1.65;font-size:1rem}
+.sd-history-words{padding:12px!important;margin:8px 0!important;border-radius:14px}
+.sd-conversation .dot-time-context{display:none}
+#dot-share .sd-media-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0;align-items:stretch}
+#dot-share .sd-media-actions .sd-media-btn{position:static;transform:none;margin:0;flex:1 1 110px;height:auto;min-height:44px;white-space:normal;line-height:1.35;padding:10px 12px}
+#dot-share .sd-reply-action{display:block;position:static;transform:none;width:100%;height:auto;min-height:46px;margin:12px 0 0;white-space:normal}
+#dot-share .hp-card.on{box-sizing:border-box;width:100%;max-width:560px;text-align:left;padding:16px}
+#dot-share .hp-n,#dot-share .hp-s{text-align:left;overflow-wrap:anywhere}
+#dot-reply .di-sheet{box-sizing:border-box;max-height:90dvh;overflow:auto;padding-bottom:max(24px,env(safe-area-inset-bottom))}
+#dot-reply h2{padding-right:48px;font-size:clamp(1.6rem,6vw,2.4rem)}
+#dot-reply textarea{box-sizing:border-box;width:100%;margin-top:10px;line-height:1.6}
+</style>
+<meta name="mld-build" content="2026-11-27-circle-replies">
 </head>
 <body>
 <template id="protection-circle-template"><style>
@@ -8922,7 +8948,7 @@ function renderOnboard(){
     c.innerHTML='<div class="fu" style="display:flex;flex-direction:column;gap:1.5rem;padding-top:1.25rem">'+
     '<div><div class="eyebrow">Step 1 of 2</div>'+
     '<div class="title1" style="margin-top:.6rem">When did your journey begin?</div>'+
-    '<p class="body2" style="margin-top:.4rem">Your birth date creates your personal dot grid.</p></div>'+
+    '<p class="body2" style="margin-top:.4rem">Your birth date creates your personal dot grid.</p><p class="body2" style="margin-top:.6rem">Your life in dots uses a 100-year timeline by default. Each dot represents one day. This is a way to view your life, not a prediction of how long you will live.</p></div>'+
     '<input type="date" id="ob-dob" max="'+todayKey()+'" value="'+obData.dob+'" onchange="obDobChange()"/>'+
     '<div id="ob-dob-stats"></div>'+
     '<div style="display:flex;gap:.6rem"><button class="btn ghost" onclick="obBack()">Back</button><button class="btn" style="flex:1" id="ob-dob-next" onclick="obNext(1)" disabled>Continue</button></div></div>';
@@ -9918,7 +9944,7 @@ function ljDraw(){
 
   var scroller=document.querySelector('#s-app .scroll');
   var rect=track.getBoundingClientRect();
-  var off=-rect.top;                       /* how far into the journey we are */
+  var off=cv.getBoundingClientRect().top-rect.top;                       /* how far into the journey we are */
   LJ.top=off;
   var pad=(W-LJ.N*LJ.P)/2+LJ.P/2;
   /* how close the present is to the centre of the screen · 0 far, 1 upon it */
@@ -10229,7 +10255,7 @@ function ljCompletedHit(cx,cy){
   if(!track||!cv||!LJ.N||!LJ.P||!LJ.lived)return null;
   var tr=track.getBoundingClientRect();
   var cr=cv.getBoundingClientRect();
-  var off=-tr.top;                              /* exactly what ljDraw() uses */
+  var off=cr.top-tr.top;                              /* exactly what ljDraw() uses */
   var W=track.clientWidth||320;
   var pad=(W-LJ.N*LJ.P)/2+LJ.P/2;               /* the same pad that paints */
   var base=LJ.todayY+LJ_MID+LJ_HEAD;
@@ -10254,7 +10280,7 @@ function ljFutureHit(cx,cy){
   var t=document.getElementById('lj-track'),cv=document.getElementById('lj-canvas');
   if(!t||!cv||!LJ.N||!LJ.P)return null;
   var tr=t.getBoundingClientRect(),cr=cv.getBoundingClientRect();
-  var y=cy-cr.top-tr.top, row=Math.floor((y-LJ_TOP)/LJ.P);
+  var y=cy-tr.top, row=Math.floor((y-LJ_TOP)/LJ.P);
   var pad=((t.clientWidth||320)-LJ.N*LJ.P)/2+LJ.P/2;
   var col=Math.round((cx-cr.left-LJ.panX-pad)/LJ.P),idx=row*LJ.N+col;
   if(row<0||row>=LJ.remRows||col<0||col>=LJ.N||idx>=LJ.remain)return null;
@@ -10827,7 +10853,7 @@ function leHit(cx,cy){
   var cv=document.getElementById('lj-canvas');
   if(!track||!cv||!LJ.N)return null;
   var tr=track.getBoundingClientRect(),cr=cv.getBoundingClientRect();
-  var off=-tr.top,W=track.clientWidth||320;
+  var off=cr.top-tr.top,W=track.clientWidth||320;
   var pad=(W-LJ.N*LJ.P)/2+LJ.P/2,base=LJ.todayY+LJ_MID+LJ_HEAD;
   var x=cx-cr.left,y=cy-cr.top;
   var R=Math.max(13,2.4*LJ.zoom*2.6),R2=R*R,best=null,bd=R2;
@@ -11374,7 +11400,7 @@ function renderLife(c){
   var lived=daysOld(U.dob),remain=remainDays(),total=lived+remain;
   var W=Math.min(window.innerWidth-72,440);
   c.innerHTML=brandHead('life')+
-  '<section style="padding:1rem 1.25rem"><h1 class="title2">Your life in dots</h1><p class="footnote">Tap a past dot to see what happened that day, or add a photo, message or voice memory.</p><button class="btn ghost sm" onclick="openMemDot()">Revisit all memories</button></section>'+
+  '<section style="padding:1rem 1.25rem"><h1 class="title2">Your life in dots</h1><p class="footnote life-dot-guide">You can tap any dot to visit that day</p><button class="btn ghost sm" onclick="openMemDot()">Revisit all memories</button></section>'+
   /* one coordinated pair of Life Journey controls */
   '<div class="lj-bar">'+
     '<button class="lj-act" onclick="mrtOpen()" aria-label="Preview the midnight ritual">'+
@@ -17878,7 +17904,7 @@ function sdZone(){
       });
       h+='<button class="stg-add" onclick="sdWhoClear()">Different name</button>';
     }else if(SD.whoTyped&&!SD.recipient&&SD.resolveUnavailable){
-      h+='<div class="stg-resolve stg-in"><div class="stg-resolve-n">My Last Dot couldn\u2019t check that ID just now.</div><div class="stg-resolve-s">Nothing has been shared outside the app. Check the connection and try again.</div><div class="stg-zrow" style="margin-top:.55rem"><button class="btn sm" onclick="sdRetryWho()">Try again</button><button class="btn ghost sm" onclick="sdPickExternal()">Share This Dot Outside</button></div><button class="stg-add" onclick="sdWhoClear()">Different name</button></div>';
+      h+='<div class="stg-resolve stg-in"><div class="stg-resolve-n">My Last Dot couldn\u2019t check that ID just now.</div><div class="stg-resolve-s">Nothing has been shared outside the app. Check the connection and try again.</div><div class="stg-zrow" style="margin-top:.55rem"><button class="btn sm" onclick="sdRetryWho()">Try again</button></div><button class="stg-add" onclick="sdWhoClear()">Different name</button></div>';
     }else if(SD.whoTyped&&!SD.recipient){
       /* a completed directory check found no internal account */
       h+='<div class="stg-resolve stg-in">'+
@@ -18162,15 +18188,10 @@ function sdPastResolve(v){
 function sdPastWhoSet(){var i=document.getElementById('stg-whoin');sdPastResolve((i&&i.value)||'');}
 function sdPastRetryWho(){if(SD.whoTyped)sdPastResolve(SD.whoTyped);}
 function sdPastPickUser(i){var m=(SD.matches||[])[i];if(!m)return;SD.recipient={uid:m.uid,displayName:m.displayName,mlid:m.mlid,deliveryType:'internal'};SD.who=m.displayName;SD.whoTyped='';SD.matches=null;SD.resolving=false;SD.resolveUnavailable=false;buzz(4);sdPastCompose();}
-function sdPastPickExternal(){var n=SD.whoTyped||SD.who||'Someone';SD.recipient={displayName:n,deliveryType:'external'};SD.who=n;SD.whoTyped='';SD.matches=null;buzz(4);sdPastCompose();}
-function sdPastInvite(){var n=SD.whoTyped||'someone';shareAny('An invitation',tldInviteText('I’m keeping my days as Dots in My Last Dot — one dot for every day of a life. I want you inside some of mine, '+n+'.'),null);}
+function sdPastPickExternal(){if(SD.resolving||SD.resolveUnavailable||(SD.matches&&SD.matches.length)){shToast('Check or select the recipient first.');return;}var n=SD.whoTyped||SD.who||'Someone';SD.recipient={displayName:n,deliveryType:'external'};SD.who=n;SD.whoTyped='';SD.matches=null;buzz(4);sdPastCompose();}
+function sdPastInvite(){if(SD.resolving||SD.resolveUnavailable||(SD.matches&&SD.matches.length)){shToast('Check or select the recipient first.');return;}var n=SD.whoTyped||'someone';shareAny('An invitation',tldInviteText('I’m keeping my days as Dots in My Last Dot — one dot for every day of a life. I want you inside some of mine, '+n+'.'),null);}
 function sdPastWhoClear(){SD.who='';SD.whoTyped='';SD.recipient=null;SD.matches=null;SD.resolving=false;SD.resolveUnavailable=false;sdPastCompose();}
-function sdPastCircle(id){
-  var m=circGet(id);if(!m)return;
-  if(m.uid){SD.recipient={uid:m.uid,displayName:m.name,mlid:m.mlid||null,deliveryType:'internal'};SD.who=m.name;SD.whoTyped='';buzz(4);sdPastCompose();return;}
-  if(m.mlid){sdPastResolve('@'+m.mlid);return;}
-  SD.recipient={displayName:m.name,deliveryType:'external'};SD.who=m.name;SD.whoTyped='';buzz(4);sdPastCompose();
-}
+function sdPastCircle(id){sdCircleRecipient(id,true);}
 
 function sdPastHaloHTML(dk){var ppl=haloPeople(dk),hc=haloCounts(dk);if(!ppl.length)return '';var shown=ppl,n=Math.max(shown.length,3),R=54;var dots=shown.map(function(p,i){var a=(-90+i*(360/n))*Math.PI/180;return '<span class="pt-halo-dot" style="'+(ppl.length>12?'position:relative;inset:auto;transform:none;':'transform:translate('+Math.round(Math.cos(a)*R)+'px,'+Math.round(Math.sin(a)*R)+'px)')+'" title="'+esc(p.name)+'"></span>';}).join('');return '<div class="pt-conn-card"><div class="pt-conn-title">Connections on this Dot</div><div class="pt-halo-wrap" '+(ppl.length>12?'style="display:flex;flex-wrap:wrap;gap:10px;justify-content:center;height:auto;min-height:120px;max-height:220px;overflow:auto;padding:16px"':'')+'><span class="pt-halo-yellow"></span>'+dots+'</div><div class="pt-conn-count"><strong>'+hc.recv+'</strong> '+(hc.recv===1?'Dot':'Dots')+' received · <strong>'+hc.people+'</strong> '+(hc.people===1?'person':'people')+'</div><button class="btn ghost sm pt-share-connections" onclick="sdPastShareConnections()">Share this connection picture</button></div>';}
 var CONNECTION_SHARE_BUSY=false;
@@ -18345,7 +18366,7 @@ function sdPastCompose(){
     }else if(SD.matches&&SD.matches.length){
       h+='<div class="stg-zask">Choose who will receive it</div>'+SD.matches.map(function(m,i){return '<button class="stg-sentrow" style="display:block;width:100%;cursor:pointer" onclick="sdPastPickUser('+i+')"><div class="stg-sentrow-t">'+esc(m.displayName)+'</div><div class="stg-sentrow-s">@'+esc(m.mlid)+' · My Last Dot user</div></button>';}).join('')+'<button class="stg-add" onclick="sdPastWhoClear()">Different ID</button>';
     }else if(SD.resolveUnavailable){
-      h+='<div class="stg-resolve stg-in"><div class="stg-resolve-n">My Last Dot couldn\u2019t check that ID just now.</div><div class="stg-resolve-s">Nothing was sent and your past Dot is still here.</div><div class="stg-zrow" style="margin-top:.55rem"><button class="btn sm" onclick="sdPastRetryWho()">Try again</button><button class="btn ghost sm" onclick="sdPastPickExternal()">Share This Dot Outside</button></div><button class="stg-add" onclick="sdPastWhoClear()">Different ID</button></div>';
+      h+='<div class="stg-resolve stg-in"><div class="stg-resolve-n">My Last Dot couldn\u2019t check that ID just now.</div><div class="stg-resolve-s">Nothing was sent and your past Dot is still here.</div><div class="stg-zrow" style="margin-top:.55rem"><button class="btn sm" onclick="sdPastRetryWho()">Try again</button></div><button class="stg-add" onclick="sdPastWhoClear()">Different ID</button></div>';
     }else{
       h+='<div class="stg-resolve stg-in"><div class="stg-resolve-n">No active MyLastID matched '+esc(SD.whoTyped)+'.</div><div class="stg-resolve-s">Check the ID, or explicitly choose an outside app.</div><div class="stg-zrow" style="margin-top:.55rem"><button class="btn sm" onclick="sdPastPickExternal()">Share This Dot Outside</button><button class="btn ghost sm" onclick="sdPastInvite()">Invite them</button></div><button class="stg-add" onclick="sdPastWhoClear()">Different ID</button></div>';
     }
@@ -18894,19 +18915,19 @@ function sdMediaActionsHTML(dir,key,item,rerenderName){
   if(!hasContent)return '';
   var common=' data-sd-dir="'+sdMediaAttr(dir)+'" data-sd-key="'+sdMediaAttr(key)+'" data-sd-rerender="'+sdMediaAttr(rerenderName||'')+'"';
   return '<div class="sd-media-actions">'+(dir==='recv'?'<button class="sd-media-btn" data-sd-action="preserve"'+common+' onclick="sdMediaButton(this);return false">'+(memById(receivedMemoryId(key))?'✓ Added to your Dot':'Add to your Dot')+'</button>':'')+
-    '<button class="sd-media-btn" data-sd-action="save"'+common+' onclick="sdMediaButton(this);return false">Save</button>'+
+    '<button class="sd-media-btn" data-sd-action="save"'+common+' onclick="sdMediaButton(this);return false">Save to gallery</button>'+
     '<button class="sd-media-btn danger" data-sd-action="remove"'+common+' onclick="sdMediaButton(this);return false">Remove</button></div>';
 }
 function sdReceivedContentHTML(r,rerenderName){
   var key=sdRecvKey(r);
   if(sdContentHidden('recv',key))return '<div class="sd-media-removed">Content removed from your history · connection kept</div>';
-  var body=(r.words?'<div class="sd-history-words">“'+esc(r.words)+'”</div>':'')+sdHistoryMediaHTML(r,'recv');
-  return dotTemporalHTML(r.date||r.sourceDate)+body+sdMediaActionsHTML('recv',key,r,rerenderName)+(r.id&&r.senderUid?'<button class="sd-media-btn" data-dot-reply="'+sdMediaAttr(r.id)+'">Reply to this Dot</button>':'');
+  var body=(r.words?'<div class="sd-history-words">'+sdReadableWords(r.words)+'</div>':'')+sdHistoryMediaHTML(r,'recv');
+  return dotTemporalHTML(r.date||r.sourceDate)+body+sdMediaActionsHTML('recv',key,r,rerenderName)+(r.id&&r.senderUid?'<button class="btn full sd-reply-action" data-dot-reply="'+sdMediaAttr(r.id)+'">Reply to this Dot</button>':'');
 }
 function sdSentContentHTML(e,rerenderName){
   var key=sdSentKey(e);
   if(sdContentHidden('sent',key))return '<div class="sd-media-removed">Content removed from your history · connection kept</div>';
-  var body=(e.words?'<div class="sd-history-words">“'+esc(e.words)+'”</div>':'')+sdHistoryMediaHTML(e,'sent');
+  var body=(e.words?'<div class="sd-history-words">'+sdReadableWords(e.words)+'</div>':'')+sdHistoryMediaHTML(e,'sent');
   return body+sdMediaActionsHTML('sent',key,e,rerenderName);
 }
 
@@ -19047,8 +19068,7 @@ function haloCardPaint(key){
     (p.sent?'<div class="hp-s">Sent by you · '+p.sent+'</div>':'')+
     (p.recv?'<div class="hp-s">Found you · '+p.recv+'</div>':'')+
     (p.presence?'<div class="hp-s hp-p">You were beside each other today.</div>':'')+
-    haloReceivedHTML(p,todayKey())+
-    haloSentHTML(p,todayKey());
+    haloConversationHTML(p,todayKey());
   c.className='hp-card on';
 }
 function haloCentre(){
@@ -19158,12 +19178,43 @@ function sdPerson(id){
     '<button class="btn sm" onclick="sdBringTo(\''+id+'\')">Bring today\u2019s Dot</button></div>';
   el.innerHTML=h;
 }
-function sdBringTo(id){
+
+/* November 27: resolve legacy Circle names as well as explicit IDs. */
+function sdCircleRecipient(id,past){
   var m=circGet(id);if(!m)return;
-  SD.phase='with';SD.who=m.name;
-  SD.recipient={displayName:m.name,mlid:m.mlid||null,deliveryType:'external'};
-  SD.whoTyped='';buzz(4);sdMount();
+  var q=String(m.mlid||m.myLastDotId||m.name||'').trim();
+  if(m.mlid||m.myLastDotId)q='@'+q.replace(/^@+/,'');
+  if(m.uid&&!m.mlid&&!m.myLastDotId&&!dotexLooksId(m.name)){SD.recipient={uid:m.uid,displayName:m.name||'My Last Dot user',deliveryType:'internal'};SD.who=SD.recipient.displayName;SD.whoTyped='';if(past)sdPastCompose();else sdMount();return;}
+  if(!q)return;
+  if(past){sdPastResolve(q);return;}
+  SD.phase='with';sdMount();sdWhoSet(q);
 }
+function memCaptureDate(){var n=document.getElementById('mem-date');return n&&n.value||todayKey();}
+function memCaptureAllowed(){return memCaptureDate()===todayKey();}
+function memCapturePolicy(){
+  var c=document.getElementById('memdot-screen');if(!c)return;
+  var allowed=memCaptureAllowed();
+  c.querySelectorAll('[data-media-kind="camera"],#mem-vbtn').forEach(function(n){n.hidden=!allowed;n.disabled=!allowed;});
+  var note=document.getElementById('mem-past-note');if(note)note.hidden=allowed;
+  if(!allowed){try{MemoryCamera.close();}catch(e){}try{AppCamera.close();}catch(e){}if(LifeVoiceRecorder.key==='memory-create')LifeVoiceRecorder.stop(true);}
+}
+function sdReadableWords(words){
+  var text=String(words||''),match=/^Reply to your Dot · (\d{4}-\d{2}-\d{2})\s*\n\s*\n/.exec(text);
+  return (match?'<div class="sd-reply-context">Reply to Dot · '+esc(match[1])+'</div>':'')+
+    '<div class="sd-message-text">'+esc(match?text.slice(match[0].length):text)+'</div>';
+}
+function haloConversationHTML(p,dk){
+  var rows=haloRecvMatches(p,dk).map(function(r){return {dir:'recv',item:r};}).concat(haloSentMatches(p,dk).map(function(r){return {dir:'sent',item:r};}));
+  rows.sort(function(a,b){return (a.item.at||0)-(b.item.at||0);});
+  if(!rows.length)return '';
+  return '<div class="sd-conversation" aria-label="Dots shared with '+sdMediaAttr(p.name||'this person')+'">'+rows.map(function(row){
+    var r=row.item,stamp=Number(r.at),time=stamp&&Number.isFinite(stamp)?new Date(stamp).toLocaleTimeString(undefined,{hour:'2-digit',minute:'2-digit'}):'';
+    return '<article class="sd-chat-item '+row.dir+'"><div class="sd-chat-meta">'+esc(row.dir==='sent'?'You':p.name||'Them')+(time?' · '+esc(time):'')+'</div>'+
+      (row.dir==='sent'?sdSentContentHTML(r,'halo:'+p.key):sdReceivedContentHTML(r,'halo:'+p.key))+'</article>';
+  }).join('')+'</div>';
+}
+
+function sdBringTo(id){sdCircleRecipient(id,false);}
 /* ── the honest local bond · the phone is handed across, they confirm ── */
 function sdBondStart(){
   SD.phase='bond';SD.bondName='';
@@ -19184,7 +19235,7 @@ function sdBondStart(){
 }
 function sdBondHand(){
   var i=document.getElementById('stg-bondname');
-  var v=(i&&i.value||'').trim().slice(0,40);if(!v)return;
+  var v=String(typeof value==='string'?value:(i&&i.value||'')).trim().slice(0,40);if(!v)return;
   if(circAll().some(function(m){return m.name.toLowerCase()===v.toLowerCase()&&m.status==='bonded';})){
     shToast('Your Dots already know each other.');return;
   }
@@ -19658,15 +19709,16 @@ function dotexSend(rec,cb){
    A claimed MyLastID resolves to one internal UID. Only a completed no-match
    may offer outward sharing; a slow or failed lookup is never treated as
    permission to open the system share sheet. */
-function sdWhoSet(){
+function sdWhoSet(value){
   var i=document.getElementById('stg-whoin');
-  var v=(i&&i.value||'').trim().slice(0,40);
+  var v=String(typeof value==='string'?value:(i&&i.value||'')).trim().slice(0,40);
   if(!v)return;
   SD.whoTyped=v;SD.recipient=null;SD.who='';SD.matches=null;SD.resolving=true;SD.resolveUnavailable=false;buzz(3);
   sdZone();sdComp();sdActs();
   /* ask the directory · when it exists, real accounts appear as results */
+  var draft=SD,token=(SD.lookupToken||0)+1;SD.lookupToken=token;
   dotexSearch(v,function(res){
-    if(SD.whoTyped!==v)return;                    /* the question changed meanwhile */
+    if(SD!==draft||SD.lookupToken!==token||SD.whoTyped!==v)return;                    /* the question changed meanwhile */
     SD.resolving=false;SD.resolveUnavailable=(res===null);SD.matches=res; /* null = service absent · [] = truly no match */
     /* A copied MyLastID is already an exact, authoritative destination. One
        match can be selected without making the person tap it a second time. */
@@ -19679,8 +19731,9 @@ function sdWhoSet(){
 }
 function sdRetryWho(){
   var v=String(SD.whoTyped||'').trim();if(!v)return;SD.matches=null;SD.resolving=true;SD.resolveUnavailable=false;sdZone();sdActs();
+  var draft=SD,token=(SD.lookupToken||0)+1;SD.lookupToken=token;
   dotexSearch(v,function(res){
-    if(SD.whoTyped!==v)return;SD.resolving=false;SD.resolveUnavailable=(res===null);SD.matches=res;
+    if(SD!==draft||SD.lookupToken!==token||SD.whoTyped!==v)return;SD.resolving=false;SD.resolveUnavailable=(res===null);SD.matches=res;
     if(res&&res.length===1&&dotexLooksId(v)){var m=res[0];SD.recipient={uid:m.uid,displayName:m.displayName,mlid:m.mlid,deliveryType:'internal'};SD.who=m.displayName;SD.whoTyped='';SD.matches=null;buzz(4);sdZone();sdComp();sdActs();return;}
     sdZone();sdActs();
   });
@@ -19692,11 +19745,13 @@ function sdPickUser(i){
   sdZone();sdComp();sdActs();
 }
 function sdPickExternal(){
+  if(SD.resolving||SD.resolveUnavailable||(SD.matches&&SD.matches.length)){shToast('Check or select the recipient first.');return;}
   SD.recipient={displayName:SD.whoTyped,deliveryType:'external'};
   SD.who=SD.whoTyped;SD.whoTyped='';buzz(4);
   sdZone();sdComp();sdActs();
 }
 function sdInvite(){
+  if(SD.resolving||SD.resolveUnavailable||(SD.matches&&SD.matches.length)){shToast('Check or select the recipient first.');return;}
   var n=SD.whoTyped||SD.who||'someone';
   SD.recipient={displayName:n,deliveryType:'external'};
   SD.who=n;SD.whoTyped='';buzz(4);
@@ -19726,6 +19781,7 @@ function sdPhotoClear(){SD.photo=null;SD.camPhoto=null;sdZone();sdComp();sdStyle
 function sdMediaUrl(){return SD.camPhoto||SD.photo||null;}
 /* ── the voice · the Dot itself is the centre of recording ── */
 function sdRecToggle(){
+  if(SD.phase==='past'&&SD.pastDate<todayKey()){shToast('This day is complete. Use a preserved voice note.');return;}
   if(SD.recPending){sdRecStop(true);sdZone();return;}
   if(SD.rec&&SD.rec.state==='recording'){sdRecStop(false);return;}
   if(SD.rec)return;                              /* the normal stop is finishing */
@@ -19935,6 +19991,7 @@ function sdExternalPrepare(url){
 /* ── SEND · the composition on stage is exactly what is painted and shared ── */
 function sdShare(){
   if(SD.sendBusy||DOTEX_SENDING)return;
+  if(SD.phase==='with'&&(!SD.recipient||SD.resolving||SD.resolveUnavailable)){shToast('Check the recipient before sending.');return;}
   buzz(7);sdSendingUI(true);
   /* ── ROUTING ORDER MATTERS ──
      An internal recipient is a real account, and the exchange record IS the
@@ -19949,7 +20006,7 @@ function sdShare(){
       if(okv){
         sdSentLog('sent',ref);
         shToast('Your Dot is on its way to '+SD.who+'.');   /* §19 · never "reached" */
-        TLDTimeTunnel.succeedById('tld-tt-send',sdDone);
+        sdDone();
       }else{
         /* §7 · visible failure, composition untouched */
         sdSendingUI(false);
@@ -20067,9 +20124,7 @@ function sdSentView(){
   z.innerHTML=h;
 }
 function sdDone(){
-  var el=document.getElementById('dot-share');
-  if(el)el.classList.add('leaving');
-  setTimeout(function(){sdClose();},560);
+  SD.pastShareBusy=false;SD.sendBusy=false;sdClose();
 }
 function sdToMemory(){sdClose();if(typeof openMemDot==='function')openMemDot();}
 /* ═══ the 9:16 artifact · painted only at the moment of leaving ═══ */
@@ -22531,6 +22586,7 @@ function memCreateView(){
   '<div style="flex:1"><div class="title2">New Memory DOT</div>'+
   '<div class="caption info">Give a moment its forever.</div></div></div>'+
   '<div class="mem-scroll">'+
+  '<p id="mem-past-note" class="footnote" hidden>This day is complete. Add existing photos, voice files or words to preserve it.</p>'+
   '<div class="eyebrow" style="margin-bottom:.4rem">Cover photo</div>'+
   '<div id="mem-cover-prev" class="mem-hero" style="min-height:150px;display:flex;align-items:center;justify-content:center" onclick="memDraftPhotoOpen(0)">'+
   '<span class="footnote" id="mem-cover-hint">Preserve this moment</span></div>'+
@@ -22559,7 +22615,7 @@ function memCreateView(){
   '<div class="eyebrow" style="margin:.9rem 0 .4rem">Letter · story · note</div>'+
   '<textarea id="mem-letter" rows="5" placeholder="Write it the way you\u2019d want it remembered…" style="resize:vertical"></textarea>'+
   '<div style="display:grid;grid-template-columns:1fr 1fr;gap:.6rem;margin-top:.9rem">'+
-  '<div><div class="eyebrow" style="margin-bottom:.4rem">Date</div><input type="date" id="mem-date" max="'+todayKey()+'" value="'+todayKey()+'"/></div>'+
+  '<div><div class="eyebrow" style="margin-bottom:.4rem">Date</div><input type="date" id="mem-date" onchange="memCapturePolicy()" max="'+todayKey()+'" value="'+todayKey()+'"/></div>'+
   '<div><div class="eyebrow" style="margin-bottom:.4rem">Location</div><input id="mem-loc" placeholder="Optional"/></div></div>'+
   '<div class="eyebrow" style="margin:.9rem 0 .4rem">Category</div>'+
   '<div class="mem-chips" id="mem-cat-chips">'+
@@ -23031,6 +23087,7 @@ function memApplyCover(el,v){
 
 var MemoryMedia={
   openCamera:function(which){
+    if(!memCaptureAllowed()){shToast('For a past Dot, choose an existing photo.');return;}
     /* Rear camera opens first; the shared camera gives an explicit Front /
        Rear switch and returns the captured File to Memory's same pipeline. */
     var id=which==='more'?'mem-more-camera-input':'mem-camera-input';
@@ -23122,6 +23179,7 @@ function memVoicePreviewHTML(){
 }
 function memVoiceRefresh(){var el=document.getElementById('mem-voice-preview');if(el)el.innerHTML=memVoicePreviewHTML();}
 function memVoiceToggle(){
+  if(!memCaptureAllowed()){shToast('For a past Dot, add an existing voice file.');return;}
   if(!memDraft)memDraft={cover:null,photos:[],voices:[]};if(!Array.isArray(memDraft.voices))memDraft.voices=[];
   LifeVoiceRecorder.toggle('memory-create','mem-vbtn','mem-vstatus',function(url,dur,mime){
     if(memDraft.voices.length>=6){shToast('This Memory DOT already has 6 voice notes.');return;}
@@ -23297,9 +23355,9 @@ function memDetailView(id){
   h+='<div style="display:flex;gap:.5rem;margin-top:.6rem">'+
   '<input id="mem-comment" placeholder="Leave a message on this memory…" style="border-radius:100px"/>'+
   '<button class="btn sm" style="border-radius:100px" onclick="memComment(\''+m.id+'\')">Send</button></div>'+
-  (m.isGroup?'<div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap"><button class="btn ghost sm" onclick="AppCamera.openToInput(\'mem-add-cam\',\'environment\',\'Take a memory photo\')" data-media-kind="camera">Camera</button>'+
+  (m.isGroup?'<div style="margin-top:.6rem;display:flex;gap:.5rem;flex-wrap:wrap">'+(m.date!==todayKey()?'':'<button class="btn ghost sm" onclick="AppCamera.openToInput(\'mem-add-cam\',\'environment\',\'Take a memory photo\')" data-media-kind="camera">Camera</button>')+''+
   '<button class="btn ghost sm" onclick="document.getElementById(\'mem-add-photo\').click()">Contribute a photo</button>'+
-  '<button class="btn ghost sm" id="mem-add-vbtn" onclick="memAddVoiceToggle(\''+m.id+'\')" data-media-kind="voice">Record voice</button>'+
+  ''+(m.date!==todayKey()?'':'<button class="btn ghost sm" id="mem-add-vbtn" onclick="memAddVoiceToggle(\''+m.id+'\')" data-media-kind="voice">Record voice</button>')+''+
   '<button class="btn ghost sm" onclick="document.getElementById(\'mem-add-voice\').click()">Voice file</button><span id="mem-add-vstatus" class="caption info"></span>'+
   '<input type="file" id="mem-add-photo" accept="image/*" style="display:none" onchange="memAddPhoto(this,\''+m.id+'\')"/>'+
   '<input type="file" id="mem-add-cam" accept="image/*" capture="environment" style="display:none" onchange="memAddPhoto(this,\''+m.id+'\')"/>'+
@@ -23342,7 +23400,7 @@ function memAddPhoto(inp,id){
       if(m.members&&m.members.indexOf(U.name)<0)m.members.push(U.name);});
   });
 }
-function memAddVoiceToggle(id){LifeVoiceRecorder.toggle('memory-add:'+id,'mem-add-vbtn','mem-add-vstatus',function(url,dur,mime){memMutate(id,function(m){m.media=m.media||[];m.media.push({id:lifeMediaId('mv'),type:'voice',url:url,duration:dur,mime:mime,label:'A contributed voice',createdAt:Date.now()});});},90);}
+function memAddVoiceToggle(id){var memory=memById(id);if(!memory||memory.date!==todayKey()){shToast('For a past Dot, add an existing voice file.');return;}LifeVoiceRecorder.toggle('memory-add:'+id,'mem-add-vbtn','mem-add-vstatus',function(url,dur,mime){memMutate(id,function(m){m.media=m.media||[];m.media.push({id:lifeMediaId('mv'),type:'voice',url:url,duration:dur,mime:mime,label:'A contributed voice',createdAt:Date.now()});});},90);}
 function memAddVoiceFile(inp,id){var f=inp.files&&inp.files[0];if(!f||!/^audio\//.test(f.type)||f.size>10*1024*1024){shToast('Choose an audio file under 10 MB.');return;}var r=new FileReader();r.onload=function(){memMutate(id,function(m){m.media=m.media||[];m.media.push({id:lifeMediaId('mv'),type:'voice',url:String(r.result||''),mime:f.type,label:f.name||'A contributed voice',createdAt:Date.now()});});};r.onerror=function(){shToast('That voice file could not be read.');};r.readAsDataURL(f);}
 function memDelete(id){
   askConfirm('Delete this memory forever?','Export it first if it matters — this cannot be undone.','Delete',function(){
@@ -31906,7 +31964,7 @@ function dcPastReady(){
   var c=dcShareContent(SD.pastDate,SD),sel=SD.pastSel||{};
   b.disabled=!!SD.pastShareBusy||!!SD.rec||!!SD.recPending||!!SD.cardPhotoBusy||!SD.who||!(SD.nowNote||SD.feeling||sel.photo&&c.photo||sel.voice&&c.voice||sel.words&&c.words||sel.journal&&c.journal);
 }
-function dcPastMediaHTML(){return '<section id="dc-past-media"><div class="stg-zask">Add to this invitation · up to four card photos</div><div id="dc-past-previews"></div><div class="dc-media-actions"><button class="btn ghost sm" onclick="AppCamera.openToInput(\'dc-invite-photo\',\'environment\',\'Take a Dot photo\')" data-media-kind="camera">Camera</button><button class="btn ghost sm" onclick="document.getElementById(\'dc-invite-photo\').click()" data-media-kind="gallery">Gallery</button><button class="btn ghost sm" id="syd-recbtn" onclick="sdRecToggle()" data-media-kind="voice">Record voice</button><span id="syd-vtime"></span></div><input type="file" hidden id="dc-invite-photo" accept="image/*" multiple onchange="dcPastPickPhotos(this)"/><div id="dc-past-voices"></div></section>';}
+function dcPastMediaHTML(){var past=SD.pastDate<todayKey();return '<section id="dc-past-media"><div class="stg-zask">Add to this invitation · up to four card photos</div><div id="dc-past-previews"></div><div class="dc-media-actions">'+(past?'':'<button class="btn ghost sm" onclick="AppCamera.openToInput(\'dc-invite-photo\',\'environment\',\'Take a Dot photo\')" data-media-kind="camera">Camera</button>')+'<button class="btn ghost sm" onclick="document.getElementById(\'dc-invite-photo\').click()" data-media-kind="gallery">Gallery</button>'+(past?'':'<button class="btn ghost sm" id="syd-recbtn" onclick="sdRecToggle()" data-media-kind="voice">Record voice</button>')+'<span id="syd-vtime"></span></div><input type="file" hidden id="dc-invite-photo" accept="image/*" multiple onchange="dcPastPickPhotos(this)"/><div id="dc-past-voices"></div></section>';}
 function dcPastPickPhotos(input){
   var files=Array.from(input.files||[]).filter(function(f){return /^image\//.test(f.type);}),draft=SD,uid=authUid();input.value='';
   var remaining=4-(draft.cardPhotos||[]).length;if(files.length>remaining)shToast('Up to four invitation photos fit on this card.');files=files.slice(0,remaining);
@@ -32400,7 +32458,7 @@ function mldMemoryOnDate(key){
   if(!/^\d{4}-\d{2}-\d{2}$/.test(key)||key>todayKey()||(U.dob&&key<U.dob))return;
   if(AR.origin==='life')ljdClose();else arClose();
   openMemDot();memGo('create');
-  var input=document.getElementById('mem-date');if(input){input.value=key;input.min=U.dob||'';}
+  var input=document.getElementById('mem-date');if(input){input.value=key;input.min=U.dob||'';}memCapturePolicy();
 }
 function mldMidnightSettings(){
   var enabled=store.get('midnightWelcome',true);
@@ -32475,7 +32533,7 @@ var DotReply=(function(){
       if(existing&&existing.exists){if(existing.data().senderUid!==d.uid||existing.data().recipientUid!==d.payload.recipientUid)throw Error('identity');}
       else await d.ref.set(d.payload);
       if(draft!==d||authUid()!==d.uid)return;
-      d.busy=false;status('Reply sent. You can find it in Sent by you.');node('dot-reply-send').textContent='Sent ✓';
+      d.busy=false;close();shToast('Reply sent.');
     }catch(e){
       if(draft!==d)return;d.busy=false;node('dot-reply-send').disabled=false;
       status('Could not confirm delivery. Tap Send reply to retry the same reply.');
