@@ -8422,7 +8422,7 @@ main{max-width:580px}
   <div class="orb splash-dot"></div>
   <div class="splash-say">
     <div class="splash-title">My Last Dot</div>
-    <div class="splash-sub">Every dot matters.</div>
+    <div class="splash-sub">Every day matters.</div>
   </div>
 </div>
 
@@ -8616,7 +8616,7 @@ function futureDotNotificationTick(){
    Cloud Function + FCM topic per user — credentials live server-side only;
    no Admin secrets ever ship in this file. */
 function notifReady(){
-  return store.get('notif',false)&&typeof Notification!=='undefined'&&Notification.permission==='granted';
+  return store.get('notif',true)&&typeof Notification!=='undefined'&&Notification.permission==='granted';
 }
 function leRemindTick(){
   var a=leAll(),changed=false,now=Date.now();
@@ -11515,7 +11515,7 @@ function dayRollover(){
   mood=store.get('mood_'+todayKey(),null);
   /* notify if the person opted in and granted permission */
   try{
-    if(store.get('notif',false)&&typeof Notification!=='undefined'&&Notification.permission==='granted'){
+    if(store.get('notif',true)&&typeof Notification!=='undefined'&&Notification.permission==='granted'){
       new Notification('My Last Dot',{body:'A day is complete. Its dot has joined your vault — a new one begins. ✦'});
     }
   }catch(e){}
@@ -13170,7 +13170,7 @@ return html;
 }
 function renderHealth(c){
   var sh=shieldGet();
-  var html=brandHead('health')+'<h1 class="title1">Protection</h1>';
+  var html=(fdbReturnPoint&&fdbReturnPoint.owner===authUid()?'<button class="btn ghost sm" onclick="fdbVaultBack()">‹ Back to your Future Dot</button>':'')+brandHead('health')+'<h1 class="title1">Protection</h1>';
   html+='<p class="protection-quote">What you put in place today helps protect the Dots your family will share tomorrow.</p>';
   html+='<div id="protection-overview">'+protectionHeroHTML()+'</div>';
   html+='<div class="card" id="health-protection"></div>';
@@ -16801,7 +16801,7 @@ function setTheme(t){
 function settToggle(k){settExpand=settExpand===k?'':k;renderTab('profile');}
 function toggleNotif(ev){
   if(ev&&ev.stopPropagation)ev.stopPropagation();   /* exactly one toggle per tap */
-  var on=!store.get('notif',false);
+  var on=!store.get('notif',true);
   store.set('notif',on);
   if(window.dotMobile)(on?window.dotMobile.enable(true):window.dotMobile.disable()).catch(function(){shToast('Phone notifications could not be updated.');});
   if(on&&!window.MLDPhoneNotifications&&typeof Notification!=='undefined'&&Notification.permission==='default'){
@@ -16942,7 +16942,7 @@ function renderProfile(c){
   /* ── Settings (all originals + Account / Security / Data Backup rows) ── */
   if(profSection==='settings'){
     var theme=store.get('theme','light');
-    var notifOn=store.get('notif',false);
+    var notifOn=store.get('notif',true);
     html+='<div class="fu">';
 
     var pref=themePref();
@@ -16962,7 +16962,7 @@ function renderProfile(c){
 
     html+='<div class="card"><div class="headline" style="margin-bottom:.25rem">Preferences</div>'+
     '<div class="sett-row nrow" style="cursor:default"><div class="rowicon">'+icon('bell',17)+'</div>'+
-    '<div class="nrow-t"><div>Notifications</div><div class="caption info">Reminders depend on device permissions. Background delivery is not yet enabled in this build; do not rely on it for medication or emergencies.</div></div>'+
+    '<div class="nrow-t"><div>Notifications</div><div class="caption info">'+(window.MLDPhoneNotifications?'Shared Dots and reminders. Allow notifications in Android settings.':'Reminders appear while the website is open.')+'</div></div>'+
     '<button class="iosw'+(notifOn?' on':'')+'" onclick="toggleNotif(event)" role="switch" aria-checked="'+notifOn+'" aria-label="Notifications"></button></div>'+
     '<button class="sett-row" onclick="settToggle(\'lang\')"><div class="rowicon">'+icon('chart',15)+'</div>Language<span class="val">English</span></button>'+
     (settExpand==='lang'?'<div class="sett-expand">More languages are on the horizon. Every dot speaks English for now.</div>':'')+'</div>';
@@ -20593,7 +20593,7 @@ function rmSaveSheet(){
     var ok=rmAdd(r);
     if(save){save.disabled=false;save.textContent='Set reminder';}
     if(!ok){if(st){st.textContent='That reminder already exists.';st.style.color='var(--amber)';}return;}
-    store.set('notif',state==='granted');
+    if(!window.MLDPhoneNotifications&&state==='granted')store.set('notif',true);
     rmClose();
     shToast(state==='granted'
       ? 'Reminder set for '+when.toLocaleDateString('en-US',{month:'short',day:'numeric'})+' at '+when.toLocaleTimeString('en-US',{hour:'numeric',minute:'2-digit'})+'.'
@@ -24473,11 +24473,11 @@ function mrtOpen(){
       /* a small timeline of its own · these dots are drawn here and nowhere else */
       '<div class="mrt-stage" id="mrt-stage" aria-hidden="true">'+
         '<div class="mrt-side rem">'+
-          '<i></i><i></i><i class="next" id="mrt-next"></i>'+
+          '<i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i class="next" id="mrt-next"></i>'+
         '</div>'+
         '<div class="mrt-slot"><span class="mrt-live" id="mrt-live"></span></div>'+
         '<div class="mrt-side done">'+
-          '<i class="landing" id="mrt-land"></i><i></i><i></i>'+
+          '<i class="landing" id="mrt-land"></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i>'+
         '</div>'+
       '</div>'+
       '<div class="mrt-step" id="mrt-step">Today is being lived.</div>'+
@@ -26221,10 +26221,13 @@ function fdbRitual(){
     /* dots drift toward the low side, each with its own lag and weight */
     for(var i=0;i<dots.length;i++){
       var d=dots[i];
-      var tx=a*2.3*d.depth, ty=Math.abs(a)*.55*d.depth;
-      d.ox+=(tx-d.ox)*d.lag*(reduce?1:1);
-      d.oy+=(ty-d.oy)*d.lag;
-      d.jig=Math.sin(d.phase+t/260)*.55*d.depth;
+      // Turn the resting positions through a flattened ellipse inside the glass.
+      var progress=Math.min(1,t/1350);
+      var eased=progress*progress*(3-2*progress);
+      var angle=eased*Math.PI*(1.15+d.depth*.25);
+      var x=d.x-135, y=(d.y-115)*2.4;
+      d.ox=135+x*Math.cos(angle)-y*Math.sin(angle)-d.x;
+      d.oy=115+(x*Math.sin(angle)+y*Math.cos(angle))/2.4-d.y;
     }
     /* selection: as the bowl settles, one dot begins to behave differently */
     if(t>1450&&!picked){picked=true;buzz(4);}
@@ -26546,9 +26549,29 @@ function fdbVault(){
 }
 /* the Protection Vault lives inside the Protection (Health) section · the Soul
    sends the user THERE rather than keeping a second copy of the truth */
+var fdbReturnPoint=null;
 function fdbOpenVault(){
-  buzz(5);fdbClose();
-  setTimeout(function(){try{if(typeof renderTab==='function')renderTab('health');}catch(e){}},340);
+  var screen=document.getElementById('fdb-screen'), body=screen.querySelector('.fdb-body');
+  fdbReturnPoint={tab:curTab,scroll:body.scrollTop,owner:authUid(),number:FDB.sel};
+  screen.classList.remove('on');
+  history.pushState({fdbProtection:true},'');
+  renderTab('health');
+}
+function fdbReturnFromVault(){
+  var point=fdbReturnPoint;
+  fdbReturnPoint=null;
+  if(!point||point.owner!==authUid()||curTab!=='health')return;
+  renderTab(point.tab);
+  var screen=document.getElementById('fdb-screen');
+  FDB.sel=point.number;
+  screen.classList.add('on');
+  fdbSoul();
+  screen.querySelector('.fdb-body').scrollTop=point.scroll;
+}
+window.addEventListener('popstate',fdbReturnFromVault);
+function fdbVaultBack(){
+  if(history.state&&history.state.fdbProtection)history.back();
+  else fdbReturnFromVault();
 }
 /* bring an unresolved dream back into view, where its own buttons already are */
 function fdbFocusSeg(id){
@@ -26826,10 +26849,10 @@ function fdbSoul(){
   t+=.16;
   /* ── and now the user speaks ── */
   html+='<div class="fso-tell fso-in" style="animation-delay:'+D()+'s">'+
-      '<div class="fso-tell-h"><i aria-hidden="true">'+icon('dot',16)+'</i>Tell me something</div>'+
-      '<div class="fso-tell-s">Share anything that\u2019s on your mind. I\u2019m here to listen without judgement.</div>'+
+      '<div class="fso-tell-h"><i aria-hidden="true">'+icon('dot',16)+'</i>Tell your future self one thing</div>'+
+      '<div class="fso-tell-s">What is one thing about today you hope I remember? Leave me a few words in your own voice.</div>'+
       '<div class="fso-tell-a"><button class="memory-action fso-go" onclick="fdbCompose()">'+
-        '<i aria-hidden="true">'+icon('dot',14)+'</i>Continue</button></div>'+
+        '<i aria-hidden="true">'+icon('dot',14)+'</i>Talk to my Future Dot</button></div>'+
     '</div>';
   t+=.14;
   /* the wording is what this build can actually keep · a message is written to
@@ -31781,7 +31804,7 @@ function tldHasLocalLife(){
         if(!current())return;
         DotExchangeService.stopInboxListener();          /* exactly one, always */
         DotExchangeService.startInboxListener(db,uid);
-        if(window.dotMobile){window.dotMobile.route();if(store.get('notif',false))window.dotMobile.enable(false).catch(console.warn);}
+        if(window.dotMobile){window.dotMobile.route();if(store.get('notif',true))window.dotMobile.enable(false).catch(console.warn);}
       }
       var hadLocalLife=tldHasLocalLife();
       if(!hadLocalLife)window.TLD_CLOUD_BOOTSTRAP='pending';   /* hold onboarding */
@@ -32025,7 +32048,7 @@ function voiceFormat(value){
   var h=Math.floor(s/3600),m=Math.floor(s%3600/60),sec=('0'+s%60).slice(-2);
   return h?h+':'+('0'+m).slice(-2)+':'+sec:m+':'+sec;
 }
-function navIntent(tab){var same=tab==='home'&&curTab==='home';renderTab(tab);if(same)fdbInvitePlay();}
+function navIntent(tab){if(tab!==curTab)fdbReturnPoint=null;var same=tab==='home'&&curTab==='home';renderTab(tab);if(same)fdbInvitePlay();}
 var PROTECTION_RAF=0;
 function protectionRefresh(){
   var el=document.getElementById('protection-score');if(!el)return;
@@ -32476,7 +32499,7 @@ async function mldToggleMidnight(){
     if(!prior||prior===todayKey()||!U||!store.get('midnightWelcome',true))return;
     appNotify('Welcome to your new dot','Your dot is complete. May today hold something meaningful.','general','new-dot-'+todayKey());
   };
-  var toggle=toggleNotif;toggleNotif=function(ev){toggle(ev);if(window.mldNativeMidnight)window.mldNativeMidnight.sync(store.get('notif',false)).catch(function(){shToast('Midnight notification could not be updated.');});};
+  var toggle=toggleNotif;toggleNotif=function(ev){toggle(ev);if(window.mldNativeMidnight)window.mldNativeMidnight.sync(store.get('notif',true)).catch(function(){shToast('Midnight notification could not be updated.');});};
 })();
 </script>
 
@@ -32555,6 +32578,20 @@ function mldPhoneNotificationSettings(){
 })();
 
 </script>
+<style id="dec6-phone-layout">
+#navbar .navtab{min-width:0;padding-inline:0}
+#s-splash .orb.splash-dot{background:radial-gradient(circle at 34% 28%,#fff4a8,#ffda38 44%,#eaa900)!important;box-shadow:0 0 28px #ffd43155!important}
+#mrt-veil .mrt-sheet{max-height:94dvh;overflow-y:auto}
+#mrt-stage .mrt-side{display:grid;grid-template-columns:repeat(7,7px);gap:7px 10px}
+#mrt-stage .mrt-slot{align-self:center}
+#mrt-stage .next.rise{transform:translate(-51px,25.5px) scale(2.7);animation:none}
+#mrt-stage .mrt-live.go{transform:translate(-51px,25.5px) scale(.35)}
+#fdb-screen .fso-tell-a .fso-go{width:100%;justify-content:center;min-height:46px}
+#s-app .sett-row.nrow{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center}
+#s-app .sett-row.nrow .iosw{align-self:center;box-sizing:border-box;width:48px;min-width:48px;height:28px;min-height:28px;padding:0;border:0;margin:0}
+#s-app .sett-row.nrow .iosw::after{top:3px;left:3px;width:22px;height:22px}
+#s-app .sett-row.nrow .iosw.on::after{transform:translateX(20px)}
+</style>
 </body>
 <!-- Embedded Z003 signature font licensing notice:
 Format: https://www.debian.org/doc/packaging-manuals/copyright-format/1.0/
