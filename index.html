@@ -9622,8 +9622,9 @@ function todayWeekHTML(chain){
     var hc=habitCount(wkey);
     var wm=store.get('mood_'+wkey,null);
     var cls=w===0?'today':hc>=3?'full':dotDone(wkey)?'some':'';
+    if(wm!==null)cls+=' has-art';
     var inRun=chain>0&&w>=runFrom&&w<=runTo;
-    html+='<div class="wkday'+(inRun?' run':'')+'"><div class="wkdot '+cls+(inRun?' run':'')+'">'+(wm!==null?MOOD_EMOJI[wm]:'')+'</div>'+
+    html+='<div class="wkday'+(inRun?' run':'')+'"><div class="wkdot '+cls+(inRun?' run':'')+'">'+(miniMood(wm))+'</div>'+
     '<span class="wklabel">'+['S','M','T','W','T','F','S'][wd.getDay()]+'</span></div>';
   }
   html+='</div><div class="caption info" style="text-align:center;margin-top:.9rem">'+
@@ -9760,8 +9761,14 @@ function shareLanding(){
 }
 
 /* Today's five Living Dot scenes. The saved number is the same as in the journal. */
+let sceneId=0;
+function miniMood(i){
+ if(!Number.isInteger(i)||!MOOD_WORD[i])return '';
+ return '<span class="mld-feeling" role="img" aria-label="'+MOOD_WORD[i]+'" data-mood="'+i+'">'+cinMood(i)+'</span>';
+}
 function cinMood(i){
-  const gold = 'url(#sunlight-'+i+')', plum = 'url(#velvet-'+i+')';
+  const instance=i+'-'+(++sceneId);
+  const gold = 'url(#sunlight-'+instance+')', plum = 'url(#velvet-'+instance+')';
   const ink = '#321827';
   const dot = (x,y,r) => `<circle stroke="none" cx="${x}" cy="${y}" r="${r}" fill="${gold}"/>`;
   const smile = (x,y) => `<path d="M${x-12} ${y}q2-7 6 0m11 0q3-7 6 0m-15 5q4 5 8 0"/>`;
@@ -9814,10 +9821,10 @@ function cinMood(i){
   ];
   return `<svg class="shadow-scene" viewBox="0 0 100 100" aria-hidden="true" focusable="false">
     <defs>
-      <radialGradient id="sunlight-${i}" cx="36%" cy="23%" r="79%">
+      <radialGradient id="sunlight-${instance}" cx="36%" cy="23%" r="79%">
         <stop stop-color="#ffdb66"/><stop offset=".6" stop-color="#ffc032"/><stop offset="1" stop-color="#e89b1d"/>
       </radialGradient>
-      <radialGradient id="velvet-${i}" cx="42%" cy="14%" r="90%">
+      <radialGradient id="velvet-${instance}" cx="42%" cy="14%" r="90%">
         <stop stop-color="#ab618c"/><stop offset=".64" stop-color="#864368"/><stop offset="1" stop-color="#673250"/>
       </radialGradient>
     </defs>
@@ -10223,7 +10230,7 @@ function renderHome(c){
   '<div class="t-sub" id="mood-question">How does today feel?</div>'+
   '<div class="tile5 mood-options" role="group" aria-labelledby="mood-question">'+
   MOODS.map(function(m,i){return '<button class="tile'+(mood===i?' on':'')+'" onclick="setMood('+i+')" aria-label="'+MOOD_LAB[i]+'" aria-pressed="'+(mood===i)+'">'+
-  cinMood(i)+'<span class="lab">'+MOOD_LAB[i]+'</span></button>';}).join('')+'</div>'+
+  '<span class="mood-frame">'+cinMood(i)+'</span><span class="lab">'+MOOD_LAB[i]+'</span></button>';}).join('')+'</div>'+
   '<div class="t-sub" style="margin-top:1.5rem">Rituals</div>'+
   '<div class="tile5">'+
   Object.keys(HABITS_DEF).map(function(k){return '<button class="tile rit r-'+k+(habits[k]?' done':'')+(k===ritLit?' lit':'')+'" onclick="toggleHabit(\''+k+'\')" aria-pressed="'+(!!habits[k])+'">'+
@@ -10248,12 +10255,12 @@ function renderHome(c){
     '<div class="card t-card memcard" style="margin-bottom:0" onclick="openCrystal(\''+mem.key+'\','+mem.dayNum+')" role="button" aria-label="Open memory from '+(mem.n===365?'one year ago':mem.n+' days ago')+'">'+
     '<div class="eyebrow" style="color:var(--indigoB);margin-bottom:.5rem">✦ From your vault · Dot '+fmt(mem.dayNum)+'</div>'+
     (mem.text?'<div class="footnote" style="font-style:italic;font-family:var(--serif);font-size:1rem;line-height:1.7;color:var(--label)">"'+esc(mem.text)+'"</div>'
-             :'<div class="footnote">You felt '+MOOD_EMOJI[mem.mood]+' that day. Tap to revisit.</div>')+'</div></div>';
+             :'<div class="footnote">You felt '+miniMood(mem.mood)+' that day. Tap to revisit.</div>')+'</div></div>';
   }
 
   /* ── 6 · TODAY'S PROGRESS · the week around this dot ── */
   html+='<div class="tsec"><div class="tsec-h"><span class="eyebrow">Today\u2019s progress</span>'+
-  '<span class="caption info num" id="t-best">Best streak '+fmt(Math.max(store.get('bestChain',0),chain))+' days</span></div>'+
+  '<span class="caption info num" id="t-best">Best streak '+fmt(Math.max(store.get('bestChain',0),chain))+(Math.max(store.get('bestChain',0),chain)===1?' day':' days')+'</span></div>'+
   '<div class="card t-card" style="margin-bottom:0" id="t-week">'+todayWeekHTML(chain)+'</div></div>';
 
   /* ── 7 · EVENING REFLECTION ── */
@@ -10361,7 +10368,7 @@ function todayPatchAsk(){var el=document.querySelector('#app-content .ct-left');
 function todayPatchStreak(){
   var chain=chainCount();
   var st=document.getElementById('t-streak');if(st)st.textContent=fmt(chain);
-  var b=document.getElementById('t-best');if(b)b.textContent='Best streak '+fmt(Math.max(store.get('bestChain',0),chain))+' days';
+  var b=document.getElementById('t-best');if(b)b.textContent='Best streak '+fmt(Math.max(store.get('bestChain',0),chain))+(Math.max(store.get('bestChain',0),chain)===1?' day':' days')+'';
   var wk=document.getElementById('t-week');if(wk)wk.innerHTML=todayWeekHTML(chain);
 }
 function setMood(i){
@@ -16850,7 +16857,7 @@ function renderVault(c){
     '<div class="vault-sky"></div>'+
     '<canvas class="vault-canvas" id="vault-canvas"></canvas>'+
     '<div class="vceiling"></div>'+
-    '<div class="vhall" id="vhall"><button type="button" class="shut-vault" onclick="closeVaultDoors()" aria-label="Close vault doors">Close doors</button>'+
+    '<div class="vhall" id="vhall"'+(VAULT.open?'':' inert')+'><button type="button" class="shut-vault" onclick="closeVaultDoors()" aria-label="Close vault doors">Close doors</button>'+
       pillars+
       '<div class="vbeam" style="left:16%"></div>'+
       '<div class="vbeam" style="left:64%;animation-delay:4.5s"></div>'+
@@ -16864,7 +16871,7 @@ function renderVault(c){
       '<div class="vdoor r">'+runesR+'</div>'+
     '</div>'+
     '<div class="varch"></div>'+
-    '<div class="vgate-ui"><button type="button" class="cin-art art-doorway" aria-label="Open the vault doors" onclick="enterVault()"><span class="portal"><i></i><i></i></span></button>'+
+    '<div class="vgate-ui"'+(VAULT.open?' inert':'')+'><button type="button" class="cin-art art-doorway" aria-label="Open the vault doors" onclick="enterVault()"><span class="portal"><i></i><i></i></span></button>'+
       '<div class="title2" style="color:#fff;text-shadow:0 0 24px rgba(110,231,255,.4)">Every day you complete<br>becomes eternal.</div>'+
       '<button class="btn vgold" onclick="enterVault()">Enter the Dot Vault</button>'+
     '</div>'+
@@ -16896,7 +16903,7 @@ function setVaultDoors(open){
   gate.inert=open;hall.inert=!open;
   const done=()=>{if(st.isConnected&&VAULT.open===open&&(st.contains(document.activeElement)||document.activeElement===document.body))
     st.querySelector(open?'.shut-vault':'.art-doorway').focus({preventScroll:true})};
-  setTimeout(done,matchMedia('(prefers-reduced-motion:reduce)').matches?0:830);
+  clearTimeout(VAULT.doorFocus);VAULT.doorFocus=setTimeout(done,matchMedia('(prefers-reduced-motion:reduce)').matches?0:1070);
   if(open)VAULT.depositTimer=setTimeout(()=>{if(st.isConnected&&VAULT.open)maybeDeposit()},3000);
 }
 function enterVault(){setVaultDoors(true)}
@@ -16999,7 +17006,7 @@ function openCrystal(key,dayNum){
    vRow('Date',dt.toLocaleDateString('en-US',{weekday:'long',month:'long',day:'numeric',year:'numeric'})+(isToday?' \u00b7 Today':''))+
    vRow('Day number','Dot '+fmt(dayNum))+
    vRow('Age','Year '+age+' of your journey')+
-   vRow('Mood',mo!==null?MOOD_EMOJI[mo]:(isToday?'Not chosen yet':'Not recorded'))+
+   vRow('Mood',mo!==null?miniMood(mo):(isToday?'Not chosen yet':'Not recorded'))+
    vRow('Achievements',ach.length?ach.join(' \u00b7 '):(isToday?'No rituals yet':'No rituals recorded'))+
    vRow('Journal',refl&&refl.length?'"'+esc(refl)+'"':(isToday?'Nothing written yet':'No line written this day'));
   if(isToday){
@@ -17120,7 +17127,7 @@ function dcEdit(key,dayNum){
     '<div class="footnote" style="margin-top:.5rem">Mood</div>'+
     '<div class="dc-moods" id="dc-moods">'+MOOD_EMOJI.map(function(e,i){
       return '<button class="dc-mood'+(mo===i?' on':'')+'" data-i="'+i+'" aria-label="'+MOOD_WORD[i]+'" '+
-        'onclick="dcCardMood(this)">'+e+'</button>';
+        'onclick="dcCardMood(this)">'+miniMood(i)+'</button>';
     }).join('')+'</div>'+
     '<div class="footnote" style="margin-top:.8rem">Journal \u00b7 one line for this day</div>'+
     '<textarea class="syd-in" id="dc-journal" maxlength="240" '+
@@ -17145,7 +17152,7 @@ function dcSave(key,dayNum){
     if(box.children[i].className.indexOf(' on')>=0)mo=parseInt(box.children[i].getAttribute('data-i'),10);
   var j=document.getElementById('dc-journal');
   var txt=(j&&j.value||'').trim().slice(0,240);
-  store.set('mood_'+key,mo);                /* the canonical stores Today itself reads */
+  if(!store.set('mood_'+key,mo))return; mood=mo; if(curTab==='home')renderTab('home');                /* the canonical stores Today itself reads */
   /* the Dot Card's Edit is the one EXPLICIT rewrite path: if the line was
      changed there, the edited text becomes the day's reflection (one entry);
      if it was left as-is, the entry history is untouched */
@@ -17432,7 +17439,7 @@ function renderProfile(c){
      the person's face immediately, by reference, never re-downloaded. */
   var avatar=store.get('avatar',null)||store.get('avatarURL',null);
   var email=store.get('profEmail',''),phone=store.get('profPhone','');
-  var moodTxt=mood!==null?MOOD_EMOJI[mood]:'—';
+  var moodTxt=miniMood(mood)||'—';
   store.set('lastOpen',todayKey());
 
   /* achievements: definitions + progress toward each */
@@ -17559,12 +17566,12 @@ function renderProfile(c){
 
     html+='<div class="card"><div class="headline" style="margin-bottom:.25rem">Support &amp; About</div>'+
     '<button class="sett-row" onclick="MLDLegal.open(\'privacy\')"><div class="rowicon">'+icon('vault',15)+'</div>Privacy<span class="chev">›</span></button>'+
+    '<a class="sett-row" href="https://mylastdot.com/" target="_blank" rel="noopener">My Last Dot website<span class="chev">↗</span></a>'+
     (settExpand==='privacy'?'<div class="sett-expand">'+
       (TLD_CLOUD_ON()
         ?'Signed in, your dots sync privately to your own account so they survive a lost phone. Protection selections, marked moments and legacy entries are intended for your account. Dots you send are shared with recipients. Read the Privacy Policy for storage, sharing and service-provider details.'
         :'In device-only mode, your entries are stored in this browser. Online resources may still make network requests. Sign in to use supported cloud-sync features.')+
-      '<a href="https://mylastdot.com/?legal=privacy" target="_blank" rel="noopener" style="display:block;margin-top:.55rem;color:var(--indigoB)">Privacy Policy</a>'+
-      '<a href="https://mylastdot.com/?legal=deletion" target="_blank" rel="noopener" style="display:block;margin-top:.35rem;color:var(--indigoB)">Request account deletion online</a>'+
+      "<nav class=\"mld-links\" aria-label=\"My Last Dot information\"><a href=\"https://mylastdot.com/\" target=\"_blank\" rel=\"noopener\">My Last Dot</a><a href=\"./privacy.html\" onclick=\"MLDLegal.open('privacy');return false\">Privacy</a><a href=\"./terms.html\" onclick=\"MLDLegal.open('terms');return false\">Terms</a><a href=\"./support.html\" onclick=\"MLDLegal.open('support');return false\">Support</a><a href=\"./deletion.html\" onclick=\"MLDLegal.open('deletion');return false\">Account deletion</a></nav>"+
       '</div>':'')+
     '<a class="sett-row" style="text-decoration:none" href="mailto:mylastdot9403@gmail.com?subject=Support%20Request"><div class="rowicon">'+icon('user',15)+'</div>Help &amp; Support<span class="chev">›</span></a>'+
     '<a class="sett-row" style="text-decoration:none" href="mailto:mylastdot9403@gmail.com?subject=Feedback%20for%20MyLastDot"><div class="rowicon">'+icon('heart',15)+'</div>Feedback<span class="chev">›</span></a>'+
@@ -17873,6 +17880,41 @@ function dcRender(){
   var sc=c.querySelector('.mem-scroll');if(sc)sc.scrollTop=keep;
   MilkMotion.section(c,window._dcPhase);
 }
+var dcAudio;
+function armChime(){
+ if(!store.get('dotClockSound',true))return;
+ try{
+  const C=window.AudioContext||window.webkitAudioContext;
+  if(C&&(!dcAudio||dcAudio.state==='closed'))dcAudio=new C();
+  if(dcAudio)dcAudio.resume().catch(()=>{});
+ }catch(e){}
+}
+function playChime(){
+ if(!dcAudio||!store.get('dotClockSound',true))return;
+ try{
+  dcAudio.resume().catch(()=>{});
+  [523.25,659.25,783.99].forEach((hz,i)=>{
+   const a=dcAudio,t=a.currentTime+i*.19,o=a.createOscillator(),v=a.createGain();
+   o.frequency.value=hz;v.gain.setValueAtTime(0,t);
+   v.gain.linearRampToValueAtTime(.19,t+.016);v.gain.exponentialRampToValueAtTime(.0001,t+1.25);
+   o.connect(v);v.connect(a.destination);o.start(t);o.stop(t+1.3);
+  });
+ }catch(e){}
+}
+function clockAlert(end){
+ const native=window.MLDPhoneNotifications;
+ DC.nativeBell=false;
+ if(!native||!native.clock)return;
+ const due=store.get('dotClockSound',true)?end:0;
+ const session=DC;
+ native.clock(due).then(ok=>{
+  if(session===DC&&DC.phase==='focus'&&DC.endAt===due&&!DC.paused)DC.nativeBell=ok;
+ }).catch(()=>{});
+}
+function dcToggleSound(){
+ if(store.set('dotClockSound',!store.get('dotClockSound',true)))dcRender();
+}
+
 function dcSetupView(){
   var g=DC.goal,st=goalStats(g),fs=dcFocusStats(g);
   var today=(st.byDate[todayKey()]&&st.byDate[todayKey()].min)||0;
@@ -17897,6 +17939,7 @@ function dcSetupView(){
   '<div id="dc-custom" style="display:'+(durs.indexOf(DC.dur)<0?'block':'none')+';margin-top:.6rem">'+
   '<input type="number" inputmode="numeric" id="dc-custom-min" placeholder="Minutes (5–240)" value="'+(durs.indexOf(DC.dur)<0?DC.dur:'')+'" onchange="dcCustom(this)"/></div>'+
   '<div class="card quote-card" style="text-align:center;margin-top:1rem"><div class="quote-text" style="font-family:var(--serif);padding:0">"'+DC_QUOTES[new Date().getDate()%DC_QUOTES.length]+'"</div></div>'+
+  '<button class="pill" style="min-height:46px;margin:.3rem auto;display:block" aria-pressed="'+!!store.get("dotClockSound",true)+'" onclick="dcToggleSound()">Finish sound · '+(store.get("dotClockSound",true)?"On":"Off")+'</button>'+
   '<button class="btn full" style="margin-top:.4rem;min-height:56px;font-size:1rem" onclick="dcStart()">Begin '+DC.dur+' focused minutes ✦</button>'+
   (fs.n?'<div class="card" style="margin-top:1rem"><div class="eyebrow" style="margin-bottom:.4rem">Focus achievements</div>'+
    ach.map(function(a){return '<span class="dc-achchip'+(a[1]?' hit':'')+'">'+(a[1]?'✦ ':'')+a[0]+'</span>';}).join('')+'</div>':'')+
@@ -17917,7 +17960,8 @@ function dcElapsedMs(){
   return Math.max(0,Math.min(raw,DC.dur*60000));
 }
 /* the single place a running clock is torn down */
-function dcStopClock(){
+function dcStopClock(natural){
+  if(!natural&&DC.phase==='focus')clockAlert(0);
   if(DC.timer){clearInterval(DC.timer);DC.timer=null;}
   if(DC.wake&&DC.wake.release){try{DC.wake.release();}catch(e){}DC.wake=null;}
 }
@@ -17925,7 +17969,7 @@ function dcStart(){
   if(DC.phase==='focus')return;                 /* no second session, no second interval */
   dcStopClock();
   DC.phase='focus';DC.startedAt=Date.now();DC.pauseMs=0;DC.paused=false;DC.pauseStart=0;DC.logged=false;
-  DC.endAt=Date.now()+DC.dur*60000;DC.left=DC.dur*60;
+  DC.endAt=Date.now()+DC.dur*60000;DC.left=DC.dur*60;armChime();clockAlert(DC.endAt);
   if(navigator.wakeLock&&navigator.wakeLock.request)navigator.wakeLock.request('screen').then(function(w){DC.wake=w;}).catch(function(){});
   DC.timer=setInterval(dcTick,500);
   buzz(8);dcRender();
@@ -17940,7 +17984,7 @@ function dcFmt(sec){
 function dcTick(){
   if(DC.phase!=='focus'){dcStopClock();return;}   /* stopped means stopped */
   if(DC.paused)return;
-  DC.left=Math.max(0,Math.round((DC.endAt-Date.now())/1000));
+  DC.left=Math.max(0,Math.ceil((DC.endAt-Date.now())/1000));
   var el=document.getElementById('dc-count');
   if(el){
     el.textContent=dcFmt(DC.left);
@@ -17955,22 +17999,23 @@ function dcTick(){
     var dots=document.querySelectorAll('.dc-mindot');
     for(var i=0;i<dots.length;i++)dots[i].classList.toggle('lit',i<mins);
   }
-  if(DC.left<=0)dcComplete();
+  if(DC.left<=0)dcComplete(true);
 }
 function dcPause(){
   if(DC.phase!=='focus')return;
   if(DC.paused){DC.endAt+=Date.now()-DC.pauseStart;DC.pauseMs+=Date.now()-DC.pauseStart;DC.paused=false;}
-  else{DC.paused=true;DC.pauseStart=Date.now();}
+  else{if(Date.now()>=DC.endAt){dcTick();return;}DC.paused=true;DC.pauseStart=Date.now();}
+  if(!DC.paused)armChime();clockAlert(DC.paused?0:DC.endAt);
   dcRender();
 }
 function dcEndEarly(){
   if(DC.phase!=='focus')return;
   dcComplete();          /* stops instantly and keeps every minute focused */
 }
-function dcComplete(){
+function dcComplete(natural){
   if(DC.phase!=='focus')return;        /* one completion per session */
   var ms=dcElapsedMs();                /* freeze the moment End was pressed */
-  dcStopClock();
+  if(natural&&!DC.nativeBell)playChime();dcStopClock(natural);
   DC.doneSec=Math.round(ms/1000);
   DC.doneMin=Math.max(1,Math.round(ms/60000));
   DC.left=0;DC.paused=false;
@@ -18030,7 +18075,7 @@ function dcLogView(){
   '<div style="margin-top:.7rem"><div class="caption info" style="margin-bottom:.3rem">Reflection</div>'+
   '<textarea id="dc-note" rows="3" placeholder="What did you accomplish today?" style="resize:none"></textarea></div>'+
   '<div class="eyebrow" style="margin:.9rem 0 .4rem">Mood</div>'+
-  '<div class="gmood" id="dc-mood">'+MOOD_EMOJI.map(function(m,i){return '<button onclick="dcMood('+i+')">'+m+'</button>';}).join('')+'</div>'+
+  '<div class="gmood" id="dc-mood">'+MOOD_EMOJI.map(function(m,i){return '<button aria-label="'+MOOD_WORD[i]+'" onclick="dcMood('+i+')">'+miniMood(i)+'</button>';}).join('')+'</div>'+
   '<div class="eyebrow" style="margin:.9rem 0 .4rem">Energy</div>'+
   '<div class="dc-energy" id="dc-energy">'+[1,2,3,4,5].map(function(e){return '<button onclick="dcEnergy('+e+')" aria-label="energy '+e+'">'+icon('bolt',13)+'</button>';}).join('')+'</div>'+
   '<div style="display:flex;align-items:center;gap:.7rem;margin-top:.9rem">'+
@@ -18827,9 +18872,15 @@ function dotCardFeeling(date,data){
   if(saved&&typeof saved.feeling==='string'&&saved.feeling.trim())return saved.feeling.trim().slice(0,24);
   var mood=data.mood;
   if(mood===undefined||mood===null)mood=typeof store!=='undefined'?store.get('mood_'+date,null):null;
-  return typeof mood==='number'&&typeof MOOD_EMOJI!=='undefined'?(MOOD_EMOJI[mood]||''):'';
+  return MOOD_WORD[mood]?{scene:mood}:'';
 }
+var moodPrint=MOOD_WORD.map(function(label,i){
+ var img=new Image();
+ img.src='data:image/svg+xml;charset=utf-8,'+encodeURIComponent(cinMood(i).replace('<svg ','<svg xmlns="http://www.w3.org/2000/svg" width="144" height="144" '));
+ return img;
+});
 function dotCardEmojiPaint(x,value,cx,cy){
+  if(value&&Number.isInteger(value.scene)){var art=moodPrint[value.scene];if(art&&art.naturalWidth)x.drawImage(art,cx-39,cy-39,78,78);return;}
   if(!value)return;
   var parts=typeof Intl!=='undefined'&&Intl.Segmenter?Array.from(new Intl.Segmenter(undefined,{granularity:'grapheme'}).segment(value),function(p){return p.segment;}):Array.from(value);
   parts=parts.filter(function(p){return p!=='\uFE0F';}).slice(0,6);
@@ -19012,7 +19063,7 @@ function sdPastCaption(voiceLinks,voiceLimited){
     ' · Dot '+fmt(ptDotN(dk))+'. Message written on '+todayKey()+'.');
   if(SD.feeling)L.push('MY FEELING · '+SD.feeling);
   L.push('YEAR OF JOURNEY \u00b7 '+age);
-  if(mo!==null)L.push('MOOD \u00b7 '+(MOOD_EMOJI[mo]||MOOD_WORD[mo]||'Recorded'));
+  if(mo!==null)L.push('MOOD \u00b7 '+(MOOD_WORD[mo]||'Recorded'));
   if(ach.length)L.push('ACHIEVEMENTS \u00b7 '+ach.join(' \u00b7 '));
   if(SD.pastSel.words&&c.words)L.push('FROM THEN \u00b7 \u201C'+c.words.text+'\u201D');
   if(SD.pastSel.journal&&c.journal)L.push('FROM THE JOURNAL, THAT DAY \u00b7 \u201C'+c.journal.text+'\u201D');
@@ -21002,7 +21053,7 @@ var RM_REPEAT=[['once','Once'],['daily','Daily'],['weekly','Weekly'],['monthly',
 function rmAll(){return store.get('reminders',[]);}
 function rmSet(a,syncId){
   try{
-    store.set('reminders',a);
+    if(!store.set('reminders',a))return false;
     /* ONE reminder model · the same records drive local delivery today and
        server/FCM delivery later. Local first; the cloud copy follows. */
     try{
@@ -21034,6 +21085,7 @@ function rmCancel(id){
   if(document.getElementById('nudge-screen').classList.contains('on'))ndRender();
 }
 function rmPerm(cb){
+  if(window.MLDPhoneNotifications?.permission){MLDPhoneNotifications.permission().then(cb,()=>cb('denied'));return;}
   try{
     if(!('Notification' in window)){cb('unsupported');return;}
     if(Notification.permission==='granted'){cb('granted');return;}
@@ -21091,6 +21143,7 @@ function rmNext(r){
   return cur;
 }
 function rmFire(r,occurrenceAt){
+  if(r.nudgeId&&ndById(r.nudgeId)?.status!=='active')return;
   occurrenceAt=+occurrenceAt||rmOccurrenceAtOrBefore(r,Date.now())||new Date(r.at).getTime();
   var body=r.body||'A gentle reminder from My Last Dot.';
   appNotify(r.title,body,'reminder','reminder-'+r.id+'-'+occurrenceAt,{id:r.id});
@@ -21906,7 +21959,7 @@ function arBuild(){
       if(v)add(d,'day','Reflection',v);
     }else if(k.indexOf('tld_mood_')===0){
       var d2=k.slice(9),m=store.get(k.slice(4),null);
-      if(m!==null)add(d2,'day','Mood',MOOD_EMOJI[m]||'');
+      if(m!==null)add(d2,'day','Mood',MOOD_WORD[m]||'',{mood:m});
     }else if(k.indexOf('tld_habits_')===0){
       var d3=k.slice(11),h=store.get(k.slice(4),null);
       if(h){var n=0;Object.keys(h).forEach(function(x){if(h[x])n++;});
@@ -22244,7 +22297,7 @@ function arDayRecords(key){
     groups[t].forEach(function(it){
       h+='<div class="tl-item"><div class="tl-dot" style="background:'+arTypeColor(t)+'"></div>'+
       '<div style="flex:1;min-width:0"><div class="footnote" style="color:var(--label)">'+esc(it.label||'')+'</div>'+
-      (it.text&&it.text.trim()?'<div class="caption info">'+esc(it.text.trim().slice(0,160))+'</div>':'')+'</div>'+
+      (it.text&&it.text.trim()?'<div class="caption info">'+(it.extra&&Number.isInteger(it.extra.mood)?miniMood(it.extra.mood):esc(it.text.trim().slice(0,160)))+'</div>':'')+'</div>'+
       (it.extra&&it.extra.kind==='memory'?'<button class="btn quiet sm" onclick="'+memFn+'(\''+it.extra.id+'\')">Open</button>':'')+
       '</div>';
     });
@@ -22639,7 +22692,7 @@ var ND_WORDS={
 };
 function ndAll(){return store.get('nudges',[]);}
 function ndSet(a){try{
-  store.set('nudges',a);
+  if(!store.set('nudges',a))return false;
   /* same architecture as msSet: local first, UI immediate, cloud quietly —
      create, complete, postpone and delete all travel through here */
   try{if(typeof TLDData!=='undefined')TLDData.syncMisc();}catch(_e){}
@@ -22700,10 +22753,10 @@ function ndLater(id){
   var n0=ndById(id);
   ndMutate(id,function(n){n.postponedTo=dayKeyFuture(14);n.postponed=(n.postponed||0)+1;n.lastNudge=todayKey();});
   buzz(5);
-  if(n0){
+  if(n0&&!window.MLDPhoneNotifications){
     var when=new Date(Date.now()+14*MS);when.setHours(9,0,0,0);
     rmAdd({id:'rm'+Date.now()+Math.floor(Math.random()*999),schema:1,
-      title:n0.title,body:'A gentle nudge from your Dot Nudge.',
+      nudgeId:id,title:n0.title,body:'A gentle nudge from your Dot Nudge.',
       at:when.toISOString(),repeat:'once',created:Date.now(),lastFired:0,done:false,channel:'pending'});
     shToast('Resting for two weeks — I will remind you then.');
   }
@@ -29896,7 +29949,7 @@ function authRender(){
       '<div class="auth-err" id="auth-err">'+esc(AUTH.err||'')+'</div>'+
       (AUTH.mode==='device'&&AUTH.noteConf
         ?'<div class="auth-note">Connect to the internet and retry, or <a href="https://mylastdot.com/">open My Last Dot online</a> to sign in.</div>':'')+
-      '<div class="auth-foot"><a href="?legal=terms" onclick="MLDLegal.open(\'terms\');return false">Terms</a><span>\u00b7</span><a href="?legal=privacy" onclick="MLDLegal.open(\'privacy\');return false">Privacy</a></div>'+
+      "<div class=\"auth-foot\"><nav class=\"mld-links\" aria-label=\"My Last Dot information\"><a href=\"https://mylastdot.com/\" target=\"_blank\" rel=\"noopener\">My Last Dot</a><a href=\"./privacy.html\" onclick=\"MLDLegal.open('privacy');return false\">Privacy</a><a href=\"./terms.html\" onclick=\"MLDLegal.open('terms');return false\">Terms</a><a href=\"./support.html\" onclick=\"MLDLegal.open('support');return false\">Support</a><a href=\"./deletion.html\" onclick=\"MLDLegal.open('deletion');return false\">Account deletion</a></nav></div>"+
       '</div></div>';
   }
   else if(st==='PHONE_ENTRY'||st==='PHONE_SENDING_OTP'){
@@ -32929,7 +32982,7 @@ html[data-theme] body button.life-entry {
 <script id="mld-legal-script">
 (function(){
 'use strict';
-var docs={"about": ["About My Last Dot", "<p>My Last Dot gives each day a place on your timeline. Keep a line or a voice from today, preserve a Memory Dot, or share a Dot with someone who made the day matter.</p><p>In Protection, light the moments you lived on your Tree of Dots and record safeguards for your circle. Goals tracks the milestones you choose. Coach Dot helps you revisit your entries.</p><p>Version: December 2026<br>Website: <a href=\"https://mylastdot.com\">mylastdot.com</a><br>Contact: <a href=\"mailto:mylastdot9403@gmail.com\">mylastdot9403@gmail.com</a></p>"], "privacy": ["Privacy Policy", "<p>My Last Dot \u00b7 Updated 13 December 2026</p><h3>Information you provide</h3><p>Depending on the features you use, the app processes your name, date of birth, chosen timeline horizon, account identifiers and login information. You can add memories, messages, photos, audio, attachments, milestones, goals and moods. The Tree of Dots records moments you choose to mark, such as talking with family, meeting a friend or taking a new step. In the Protection Vault, you can record your family or nominee choices, which safeguards you have in place (such as insurance or an emergency fund), and whom you select for each safeguard. Phone sign-in, when enabled, processes your phone number through the authentication provider.</p><h3>Why it is used</h3><p>This information supports your timeline, saved entries, account access, supported cross-device syncing, sharing with chosen recipients, reminders and personal summaries. Your selected moments light up your tree. Coach uses the moments you mark and their dates to suggest reconnecting. An unmarked day means there is no entry. The Tree of Dots does not check your calls or messages to decide whether you spoke to someone. Your safeguard and family selections are used to display your Protection circle and score. Do not upload information about another person without their permission or another appropriate basis.</p><h3>Device and cloud storage</h3><p>Device-only entries are stored in this browser. A backup file contains local entries and settings and can include links to online media. Anyone with the file may be able to read its contents. Clearing browser data, changing devices or uninstalling may remove local information. Signed-in features use Google Firebase Authentication, Firestore and Storage to process account information, supported entries and uploaded media. Some data may remain only on the current device until sync succeeds. Online services also receive technical connection information, such as IP address, when contacted.</p><h3>Sharing and service providers</h3><p>Profile discovery is on by default. Other signed-in My Last Dot users can search for your profile and see your display name and My Last Dot ID. You can turn off profile discovery in Settings.</p><p>Dots you deliberately send can be viewed by their recipients. Recipients may save, export or forward copies. Sharing a Tree of Dots picture includes the date, the symbols of the moments you marked, their positions and the count. A Today\u2019s Connections picture can reveal the connections shown on the card. You choose whether to share the picture or keep a downloaded copy. External sharing hands content to the application you choose, whose privacy practices then apply. Firebase and other resources loaded by the app process information necessary to provide their services. See <a href=\"https://policies.google.com/privacy\" target=\"_blank\" rel=\"noopener\">Google\u2019s Privacy Policy</a>. A downloaded or forwarded copy may remain outside our control after you remove the original.</p><h3>Permissions</h3><p>Camera and microphone access support media you choose to capture. File selection supports attachments you choose. Notification permission supports reminders. Coach voice input uses browser speech recognition, which may send audio to the browser provider for transcription. Spoken replies use device or browser speech services. Coach summaries use recorded app activity. If an online Coach endpoint is configured, your questions, conversation and recorded activity summary are sent to that service to produce a reply. You may decline or revoke permissions in device settings; affected features may then be unavailable.</p><h3>Sign-in, delivery and Future Dot voice</h3><p>Google sign-in and phone verification use Firebase Authentication. Phone numbers used for verification are sent to and stored by Google for spam and abuse prevention. Android push delivery uses Firebase Cloud Messaging and a device registration token linked to the signed-in account. The app schedules supported reminders on the device. Future Dot introductions and promise captions use your device or browser speech service, which may use its provider\u2019s online voices. The promise reads the character\u2019s scripted reply. Microphone recording starts when you choose to record.</p><h3>Security</h3><p>Keep your device and account secure. Cloud access controls must protect account data, and secure connections are used for supported online services. This app does not claim end-to-end encryption. No storage system can guarantee absolute security or permanent preservation.</p><h3>Retention and deletion</h3><p>Earlier versions let you enter body measurements, health answers, medical records and emergency-contact details. Removing those screens does not automatically erase entries you previously saved. Local entries remain until removed or local storage is cleared. Cloud entries remain until deleted through a supported feature or processed account-deletion request. Signed-in users can request deletion in Settings. Use Account &amp; data deletion to request assistance. For the status of a deletion request or questions about retained copies, contact the support address below. Removing the app or clearing this device does not delete the cloud account.</p><h3>Your choices and contact</h3><p>Use the app\u2019s editing and backup controls to manage your entries. For privacy questions, access/correction requests or deletion, contact <a href=\"mailto:mylastdot9403@gmail.com\">mylastdot9403@gmail.com</a>. Never email passwords, OTPs or medical attachments with an initial request.</p><h3>Changes</h3><p>Material changes to these practices must be reflected here before the relevant functionality is introduced.</p>"], "terms": ["Terms of Use", "<p>My Last Dot \u00b7 Updated 15 November 2026</p><p>Use My Last Dot for reflection, personal records and respectful connections. You are responsible for the content you upload and must have the necessary rights and permission to share it.</p><h3>Respect other people</h3><p>Do not upload or send unlawful content, child sexual abuse material, threats, harassment, hate, scams, impersonation, non-consensual intimate images, or another person\u2019s private information without permission. Do not spam, evade access controls or interfere with the service.</p><h3>Your content</h3><p>You retain your rights in your content. You permit the service to store, process and transmit it only as needed to provide features you choose, subject to the Privacy Policy. Send only to intended recipients and check attachments before sharing. Recipients can keep copies.</p><h3>Reports</h3><p>Use Report a problem or shared Dot to contact support with the relevant user ID, Dot reference and reason. Do not include unnecessary sensitive material. Reports need human review; sending an email does not automatically remove content or block a person.</p><h3>Timeline and personal records</h3><p>Your timeline displays a 100-year view for reflection, not a prediction of lifespan. Protection entries record your own choices. Confirm insurance details with your provider. Reminders depend on your device and settings. Keep a separate copy of important entries.</p><h3>Account and service</h3><p>You may stop using the service and request account deletion. Access may be restricted for misuse following review. Features may change; no promise of perpetual availability or storage is made. Nothing here removes rights that cannot lawfully be excluded.</p><p>Contact: mylastdot9403@gmail.com</p>"], "disclaimers": ["Timeline & Protection guide", "<h3>Reading your timeline</h3><p>Each dot is one day. Ash dots mark days lived, the yellow Living Dot is today, and purple dots are days ahead. The timeline uses a 100-year view for reflection, not a prediction of lifespan. Past memories remain available regardless of this view.</p><h3>Your Protection circle</h3><p>Use the Protection Vault to record safeguards and the people you had in mind. The Protection Score counts four choices: health insurance, term insurance, an emergency fund and a nominee. A saved choice is your own record. Check policy details directly with your insurer.</p><h3>Your Tree of Dots</h3><p>Tap a moment you lived today to light a green dot with its symbol. Tap again to clear it. Share saves or sends a picture of the tree you see.</p><h3>Goals and Coach Dot</h3><p>Tap a dot above its milestone number to open that step. Mark it complete to turn the dot gold. In Coach, My life journey shows what you have recorded and where to go next.</p>"], "deletion": ["Account & data deletion", "<p>You can request deletion of your My Last Dot account and associated cloud entries, media and account information by email.</p><p><strong>Sign in to delete your account in Settings, or request deletion by email.</strong> Opening an email does not submit the request or delete anything. Send it from your registered email where possible; support must verify ownership and confirm completion. Do not send your password, OTP or identity document in the initial email.</p><p><a class=\"mld-action\" href=\"mailto:mylastdot9403@gmail.com?subject=My%20Last%20Dot%20account%20deletion%20request&amp;body=Please%20delete%20my%20My%20Last%20Dot%20account%20and%20associated%20data.%0AMy%20account%20email%20or%20My%20Last%20Dot%20ID%3A%20%0APlease%20confirm%20ownership%20verification%2C%20processing%20time%20and%20any%20retention%20exceptions.\">Compose deletion request</a></p><p>If no email app opens, write to <strong>mylastdot9403@gmail.com</strong> with subject \u201cMy Last Dot account deletion request\u201d.</p><p>Keep a backup first if you need one. Clearing local data or uninstalling does not delete cloud data. Copies already saved by recipients may remain with them. Support must explain any necessary retention and backup-removal timeline.</p><p>For a phone-only account, include your My Last Dot ID or registered phone number and a contact email where support can reply. We will verify account ownership before acting.</p>"], "support": ["Help & report a problem", "<p>Contact <a href=\"mailto:mylastdot9403@gmail.com\">mylastdot9403@gmail.com</a>.</p><p>For an app issue, include your device, app version and steps to reproduce it. For an unwanted Dot, include the sender\u2019s My Last Dot ID, approximate date, Dot reference if available and a short explanation.</p><p><a class=\"mld-action\" href=\"mailto:mylastdot9403@gmail.com?subject=My%20Last%20Dot%20content%20report&amp;body=Sender%20ID%3A%20%0ADot%20reference%20or%20date%3A%20%0AReason%3A%20\">Compose content report</a></p><p>You must send the email yourself. No report is submitted by opening this screen. Do not send passwords, OTPs or unnecessary personal/medical information. This support route is not an emergency service.</p>"], "licences": ["Licences & credits", "<p>My Last Dot uses third-party software and assets. Their notices remain applicable; no ownership is claimed over third-party materials.</p><p>The source includes notices for URW font material (AGPL-3 with a stated font exception), appstream material (CC-BY-4.0), and related package material. The original notices are retained with this build. The release publisher must verify the licence obligations for each asset actually distributed before publishing.</p>"]};
+var docs={"about":["About My Last Dot","<p>My Last Dot gives each day a place on your timeline. Keep a line or a voice from today, preserve a Memory Dot, or share a Dot with someone who made the day matter.</p><p>In Protection, light the moments you lived on your Tree of Dots and record safeguards for your circle. Goals tracks the milestones you choose. Coach Dot helps you revisit your entries.</p><p>Version: December 2026<br>Website: <a href=\"https://mylastdot.com\">mylastdot.com</a><br>Contact: <a href=\"mailto:mylastdot9403@gmail.com\">mylastdot9403@gmail.com</a></p>"],"privacy":["Privacy Policy","<p>My Last Dot · Updated 18 December 2026</p><h3>Information you provide</h3><p>Depending on the features you use, the app processes your name, date of birth, chosen timeline horizon, account identifiers and login information. You can add memories, messages, photos, audio, attachments, milestones, goals and moods. The Tree of Dots records moments you choose to mark, such as talking with family, meeting a friend or taking a new step. In the Protection Vault, you can record your family or nominee choices, which safeguards you have in place (such as insurance or an emergency fund), and whom you select for each safeguard. Phone sign-in, when enabled, processes your phone number through the authentication provider.</p><h3>Why it is used</h3><p>This information supports your timeline, saved entries, account access, supported cross-device syncing, sharing with chosen recipients, reminders and personal summaries. Your selected moments light up your tree. Coach uses the moments you mark and their dates to suggest reconnecting. An unmarked day means there is no entry. The Tree of Dots does not check your calls or messages to decide whether you spoke to someone. Your safeguard and family selections are used to display your Protection circle and score. Do not upload information about another person without their permission or another appropriate basis.</p><h3>Device and cloud storage</h3><p>Device-only entries are stored in this browser. A backup file contains local entries and settings and can include links to online media. Anyone with the file may be able to read its contents. Clearing browser data, changing devices or uninstalling may remove local information. Signed-in features use Google Firebase Authentication, Firestore and Storage to process account information, supported entries and uploaded media. Some data may remain only on the current device until sync succeeds. Online services also receive technical connection information, such as IP address, when contacted.</p><h3>Sharing and service providers</h3><p>Profile discovery is on by default. Other signed-in My Last Dot users can search for your profile and see your display name and My Last Dot ID. You can turn off profile discovery in Settings.</p><p>Dots you deliberately send can be viewed by their recipients. Recipients may save, export or forward copies. Sharing a Tree of Dots picture includes the date, the symbols of the moments you marked, their positions and the count. A Today’s Connections picture can reveal the connections shown on the card. You choose whether to share the picture or keep a downloaded copy. External sharing hands content to the application you choose, whose privacy practices then apply. Firebase and other resources loaded by the app process information necessary to provide their services. See <a href=\"https://policies.google.com/privacy\" target=\"_blank\" rel=\"noopener\">Google’s Privacy Policy</a>. A downloaded or forwarded copy may remain outside our control after you remove the original.</p><h3>Permissions</h3><p>Camera and microphone access support media you choose to capture. File selection supports attachments you choose. Notification permission supports reminders. Coach voice input uses browser speech recognition, which may send audio to the browser provider for transcription. Spoken replies use device or browser speech services. Coach summaries use recorded app activity. If an online Coach endpoint is configured, your questions, conversation and recorded activity summary are sent to that service to produce a reply. You may decline or revoke permissions in device settings; affected features may then be unavailable.</p><h3>Sign-in, delivery and Future Dot voice</h3><p>Google sign-in and phone verification use Firebase Authentication. Phone numbers used for verification are sent to and stored by Google for spam and abuse prevention. Android push delivery uses Firebase Cloud Messaging and a device registration token linked to the signed-in account. The app schedules supported reminders on the device. Future Dot introductions and promise captions use your device or browser speech service, which may use its provider’s online voices. The promise reads the character’s scripted reply. Microphone recording starts when you choose to record.</p><h3>Android alerts</h3><p>With notifications enabled, My Last Dot stores an installation identifier, push token, time zone and delivery preference with your account in Firebase. Firebase Cloud Messaging delivers Dot Share and invitation alerts. The phone schedules reminders and focus chimes locally. Alerts may appear on your lock screen. Turn off notifications in Settings to cancel local reminders and request removal of this phone’s registration, or use your device controls.</p><h3>Security</h3><p>Keep your device and account secure. Cloud access controls must protect account data, and secure connections are used for supported online services. This app does not claim end-to-end encryption. No storage system can guarantee absolute security or permanent preservation.</p><h3>Retention and deletion</h3><p>Earlier versions let you enter body measurements, health answers, medical records and emergency-contact details. Removing those screens does not automatically erase entries you previously saved. Local entries remain until removed or local storage is cleared. Cloud entries remain until deleted through a supported feature or processed account-deletion request. Signed-in users can request deletion in Settings. Use Account &amp; data deletion to request assistance. For the status of a deletion request or questions about retained copies, contact the support address below. Removing the app or clearing this device does not delete the cloud account.</p><h3>Your choices and contact</h3><p>Use the app’s editing and backup controls to manage your entries. For privacy questions, access/correction requests or deletion, contact <a href=\"mailto:mylastdot9403@gmail.com\">mylastdot9403@gmail.com</a>. Never email passwords, OTPs or medical attachments with an initial request.</p><h3>Changes</h3><p>Material changes to these practices must be reflected here before the relevant functionality is introduced.</p>"],"terms":["Terms of Use","<p>My Last Dot · Updated 15 November 2026</p><p>Use My Last Dot for reflection, personal records and respectful connections. You are responsible for the content you upload and must have the necessary rights and permission to share it.</p><h3>Respect other people</h3><p>Do not upload or send unlawful content, child sexual abuse material, threats, harassment, hate, scams, impersonation, non-consensual intimate images, or another person’s private information without permission. Do not spam, evade access controls or interfere with the service.</p><h3>Your content</h3><p>You retain your rights in your content. You permit the service to store, process and transmit it only as needed to provide features you choose, subject to the Privacy Policy. Send only to intended recipients and check attachments before sharing. Recipients can keep copies.</p><h3>Reports</h3><p>Use Report a problem or shared Dot to contact support with the relevant user ID, Dot reference and reason. Do not include unnecessary sensitive material. Reports need human review; sending an email does not automatically remove content or block a person.</p><h3>Timeline and personal records</h3><p>Your timeline displays a 100-year view for reflection, not a prediction of lifespan. Protection entries record your own choices. Confirm insurance details with your provider. Reminders depend on your device and settings. Keep a separate copy of important entries.</p><h3>Account and service</h3><p>You may stop using the service and request account deletion. Access may be restricted for misuse following review. Features may change; no promise of perpetual availability or storage is made. Nothing here removes rights that cannot lawfully be excluded.</p><p>Contact: mylastdot9403@gmail.com</p>"],"disclaimers":["Timeline & Protection guide","<h3>Reading your timeline</h3><p>Each dot is one day. Ash dots mark days lived, the yellow Living Dot is today, and purple dots are days ahead. The timeline uses a 100-year view for reflection, not a prediction of lifespan. Past memories remain available regardless of this view.</p><h3>Your Protection circle</h3><p>Use the Protection Vault to record safeguards and the people you had in mind. The Protection Score counts four choices: health insurance, term insurance, an emergency fund and a nominee. A saved choice is your own record. Check policy details directly with your insurer.</p><h3>Your Tree of Dots</h3><p>Tap a moment you lived today to light a green dot with its symbol. Tap again to clear it. Share saves or sends a picture of the tree you see.</p><h3>Goals and Coach Dot</h3><p>Tap a dot above its milestone number to open that step. Mark it complete to turn the dot gold. In Coach, My life journey shows what you have recorded and where to go next.</p>"],"deletion":["Account & data deletion","<p>You can request deletion of your My Last Dot account and associated cloud entries, media and account information by email.</p><p><strong>Sign in to delete your account in Settings, or request deletion by email.</strong> Opening an email does not submit the request or delete anything. Send it from your registered email where possible; support must verify ownership and confirm completion. Do not send your password, OTP or identity document in the initial email.</p><p><a class=\"mld-action\" href=\"mailto:mylastdot9403@gmail.com?subject=My%20Last%20Dot%20account%20deletion%20request&amp;body=Please%20delete%20my%20My%20Last%20Dot%20account%20and%20associated%20data.%0AMy%20account%20email%20or%20My%20Last%20Dot%20ID%3A%20%0APlease%20confirm%20ownership%20verification%2C%20processing%20time%20and%20any%20retention%20exceptions.\">Compose deletion request</a></p><p>If no email app opens, write to <strong>mylastdot9403@gmail.com</strong> with subject “My Last Dot account deletion request”.</p><p>Keep a backup first if you need one. Clearing local data or uninstalling does not delete cloud data. Copies already saved by recipients may remain with them. Support must explain any necessary retention and backup-removal timeline.</p><p>For a phone-only account, include your My Last Dot ID or registered phone number and a contact email where support can reply. We will verify account ownership before acting.</p>"],"support":["Help & report a problem","<p>Contact <a href=\"mailto:mylastdot9403@gmail.com\">mylastdot9403@gmail.com</a>.</p><p>For an app issue, include your device, app version and steps to reproduce it. For an unwanted Dot, include the sender’s My Last Dot ID, approximate date, Dot reference if available and a short explanation.</p><p><a class=\"mld-action\" href=\"mailto:mylastdot9403@gmail.com?subject=My%20Last%20Dot%20content%20report&amp;body=Sender%20ID%3A%20%0ADot%20reference%20or%20date%3A%20%0AReason%3A%20\">Compose content report</a></p><p>You must send the email yourself. No report is submitted by opening this screen. Do not send passwords, OTPs or unnecessary personal/medical information. This support route is not an emergency service.</p>"],"licences":["Licences & credits","<p>My Last Dot uses third-party software and assets. Their notices remain applicable; no ownership is claimed over third-party materials.</p><p>The source includes notices for URW font material (AGPL-3 with a stated font exception), appstream material (CC-BY-4.0), and related package material. The original notices are retained with this build. The release publisher must verify the licence obligations for each asset actually distributed before publishing.</p>"]};
 function accountDeletionPanel(dialog) {
   var auth = window.firebase && firebase.apps.length && firebase.auth();
   var user = auth && auth.currentUser;
@@ -33017,7 +33070,7 @@ function accepted(){try{return localStorage.getItem(key())==='accepted';}catch(e
 window.MLDLegal={open:open,close:function(){var d=document.getElementById('mld-legal');if(d)d.close();},accept:function(){try{localStorage.setItem(key(),'accepted');window.MLDLegal.close();if(typeof shToast==='function')shToast('Terms accepted. You can continue your action.');}catch(e){alert('Acceptance could not be saved. Check browser storage settings.');}},requireTerms:function(){if(accepted())return true;open('terms');return false;}};
 // Ask before selecting a file for upload; never claim this replaces server enforcement.
 document.addEventListener('click',function(e){var t=e.target;if(t&&t.matches&&t.matches('input[type=file]')&&!accepted()){e.preventDefault();e.stopImmediatePropagation();open('terms');}},true);
-var page=new URLSearchParams(location.search).get('legal');if(docs[page])open(page);
+var page=new URLSearchParams(location.search).get('legal');if(Object.prototype.hasOwnProperty.call(docs,page))open(page);
 })();
 </script>
 <style>
@@ -33177,7 +33230,7 @@ function mldMemoryOnDate(key){
 }
 function mldMidnightSettings(){
   var enabled=store.get('midnightWelcome',true);
-  return '<section class="card"><div class="headline">Welcome each new dot</div><p class="footnote">At 12:00 AM: “Your dot is complete. Welcome to your new dot. May today hold something meaningful.”</p><button class="btn ghost sm" onclick="mldToggleMidnight()">'+(enabled?'Turn off midnight welcome':'Turn on midnight welcome')+'</button><p class="caption info">Phone alerts need notifications enabled. Delivery time depends on your phone settings. On the website, this welcome appears when the app is open.</p></section>';
+  return '<section class="card"><div class="headline">Welcome each new dot</div><p class="footnote">At 12:00 AM: “Yesterday’s dot has joined the vault. A new day and five fresh rituals are here.”</p><button class="btn ghost sm" onclick="mldToggleMidnight()">'+(enabled?'Turn off midnight welcome':'Turn on midnight welcome')+'</button><p class="caption info">Phone alerts need notifications enabled. Delivery time depends on your phone settings. On the website, this welcome appears when the app is open.</p></section>';
 }
 async function mldToggleMidnight(){
   var on=!store.get('midnightWelcome',true);store.set('midnightWelcome',on);
@@ -33185,7 +33238,7 @@ async function mldToggleMidnight(){
   renderTab('profile');
 }
 (function(){
-  var original=renderProfile;renderProfile=function(c){original(c);var anchor=c.querySelector('#profile-backup');if(anchor)anchor.insertAdjacentHTML('beforebegin',mldMidnightSettings());};
+  var original=renderProfile;renderProfile=function(c){original(c);var anchor=c.querySelector('.nrow')?.closest('.card')||c.querySelector('#profile-backup');if(anchor)anchor.insertAdjacentHTML('beforebegin',mldMidnightSettings());};
   var tick=dayReconcile;dayReconcile=function(){
     var prior=DAY_WATCH;tick();
     if(!prior||prior===todayKey()||!U||!store.get('midnightWelcome',true))return;
@@ -33264,7 +33317,7 @@ function mldPhoneNotificationSettings(){
   return '<section class="card"><div class="headline">Phone notifications</div><p class="footnote">Receive Dots and scheduled reminders while the app is closed.</p><div class="mld-notification-actions"><button class="btn sm" onclick="MLDPhoneNotifications.enable()">Enable notifications</button><button class="btn ghost sm" onclick="MLDPhoneNotifications.test()">Test phone notification</button><button class="btn ghost sm" onclick="MLDPhoneNotifications.check()">Check delivery setup</button><button class="btn ghost sm" onclick="MLDPhoneNotifications.precise()">Precise reminder settings</button></div><p id="mld-notification-status" role="status" aria-live="polite">Open these settings after installing the updated app.</p><p class="caption info">Midnight is 12:00 AM in your phone’s time zone. Battery restrictions or blocked notification channels can delay alerts.</p></section>';
 }
 (function(){
-  var original=renderProfile;renderProfile=function(c){original(c);var anchor=c.querySelector('#profile-backup');if(anchor)anchor.insertAdjacentHTML('beforebegin',mldPhoneNotificationSettings());if(window.MLDPhoneNotifications)MLDPhoneNotifications.paint();};
+  var original=renderProfile;renderProfile=function(c){original(c);var anchor=c.querySelector('.nrow')?.closest('.card')||c.querySelector('#profile-backup');if(anchor)anchor.insertAdjacentHTML('beforebegin',mldPhoneNotificationSettings());if(window.MLDPhoneNotifications)MLDPhoneNotifications.paint();};
   // A notification can open Found you before the first inbox snapshot arrives.
   var receive=dotexReceive;dotexReceive=function(record){receive(record);if(typeof SD!=='undefined'&&SD.phase==='found')sdFoundView();};
 })();
@@ -35104,6 +35157,54 @@ html[data-theme] #s-app :is(.navtab,.tile,.pbtn,.qa,.cc-btn,.btn,.pill,.ar-view)
 }
 @media(prefers-reduced-motion:reduce){
  html[data-theme] #s-app :is(button,[role=button]),.mood-options .lab:after{transition:none!important}
+}
+</style>
+<style id="release-polish">/* Fixed bounds, including during the individual character animations. */
+.mood-options{--mood-line:#86416d;--mood-wash:#9953820e}
+html[data-theme=dark] .mood-options{--mood-line:#f7b9df;--mood-wash:#fff6ea15}
+.mood-options .lab:after{content:none!important}
+.mood-options .mood-frame{
+ display:grid;place-items:center;width:min(18.7cqw,96px);aspect-ratio:1;flex:none;
+ box-sizing:border-box;border-radius:22%;box-shadow:inset 0 0 0 2px transparent
+}
+.mood-options [aria-pressed=true] .mood-frame{
+ box-shadow:inset 0 0 0 2px var(--mood-line);background-color:var(--mood-wash)
+}
+html[data-theme] body #s-app #app-content .mood-options .mood-frame .shadow-scene{
+ width:88%!important;height:88%!important;min-width:0;min-height:0
+}
+.mld-feeling{display:inline-flex;vertical-align:middle;width:36px;height:36px;flex:none;align-items:center;justify-content:center;line-height:1}
+.mld-feeling>svg.shadow-scene{display:block;width:100%!important;height:100%!important;overflow:visible;pointer-events:none}
+html[data-theme] body #s-app #app-content .wkdot.has-art{background:transparent!important;box-shadow:none!important;overflow:visible;display:grid;place-items:center}
+.wkdot.has-art .mld-feeling{width:min(9.2vw,38px);height:min(9.2vw,38px)}
+html[data-theme] body #s-app #app-content .wkdot.has-art{transform:none!important;animation:none!important;width:min(9.2vw,38px);height:min(9.2vw,38px)}
+html[data-theme] body #s-app #app-content .wkday{justify-content:flex-end;min-width:0}
+html[data-theme] body #s-app #app-content .wkdot:not(.has-art){margin-block:calc((min(9.2vw,38px) - 26px) / 2)}
+.auth-ui .auth-foot{opacity:1;margin-top:1rem}
+.auth-foot .mld-links a{font-size:13px;border:0}
+.mood-chip .mld-feeling,.dc-moods .mld-feeling,.gmood .mld-feeling,.vault-stage .mld-feeling,html[data-theme=dark] .mld-feeling{
+ background:#fff8ee;border-radius:28%;padding:2px;box-sizing:border-box
+}
+.mood-chip .mld-feeling{width:30px;height:30px;margin-left:3px}
+.mood-chip{white-space:nowrap}
+:is(.gmood,.dc-moods) button:has(.mld-feeling){padding:1px!important;min-width:0}
+:is(.gmood,.dc-moods) .mld-feeling{width:min(9vw,34px);height:min(9vw,34px)}
+.mld-links{display:flex;flex-wrap:wrap;justify-content:center;gap:0 1em;font:500 14px/1.3 system-ui}
+.mld-links a{display:inline-flex;align-items:center;min-height:44px;color:inherit;text-decoration:underline;text-underline-offset:3px}
+html[data-theme] body #s-app #app-content[data-tab=vault] #vault-stage:is(.open,:not(.open)){min-height:264px!important;height:auto!important;background:#301452!important}
+html[data-theme] body #s-app #app-content[data-tab=vault] #vault-stage .vgate-ui{min-height:264px;justify-content:center;box-sizing:border-box}
+html[data-theme] body #s-app #app-content[data-tab=vault] #vault-stage .portal i{backface-visibility:hidden}
+@media(prefers-reduced-motion:no-preference){
+ .mood-frame{transition:box-shadow .18s ease,background-color .18s ease}
+ html[data-theme] body #s-app #app-content[data-tab=vault] #vault-stage:not(.open) .vgate-ui{transition:opacity .35s ease-in-out,visibility 0s}
+ html[data-theme] body #s-app #app-content[data-tab=vault] #vault-stage:not(.open) .vhall{transition:opacity .42s ease-in-out,visibility 0s .42s}
+ html[data-theme] body #s-app #app-content[data-tab=vault] #vault-stage:not(.open) .portal i{transition:transform .86s cubic-bezier(.42,0,.23,1) .19s}
+ html[data-theme] body #s-app #app-content[data-tab=vault] #vault-stage.open .portal i{transition:transform .88s cubic-bezier(.42,0,.23,1)}
+ html[data-theme] body #s-app #app-content[data-tab=vault] #vault-stage.open .vgate-ui{transition:opacity .42s ease-in-out .63s,visibility 0s 1.05s}
+ html[data-theme] body #s-app #app-content[data-tab=vault] #vault-stage.open .vhall{transition:opacity .46s ease-in-out .53s,visibility 0s}
+}
+@media(prefers-reduced-motion:reduce){
+ #vault-stage .portal i,#vault-stage .vhall,#vault-stage .vgate-ui,.mood-frame{transition:none!important}
 }
 </style>
 </body>
