@@ -8803,7 +8803,10 @@ function notifReadAll(){
 }
 function notifOpenItem(id){
   var a=notifAll(),n=null;a.forEach(function(x){if(x.id===id){x.read=true;n=x;}});notifSet(a);notifCenterClose();if(!n)return;
-  try{if(n.type==='daily-share'){dailyShareRead(n);openLivingDotCard();return;}if(n.type==='dot'){var xid=notifDotExchangeId(n.type,n.key,n.data);if(xid){var seen=sdNotifSeenAll();if(seen.indexOf(xid)<0){seen.push(xid);store.set('dotshare_notif_seen',seen.slice(-200));}}sdOpen();return;}if(n.type==='future'){var rec=null,all=FutureDotStore.all();for(var i=0;i<all.length;i++)if(all[i].id===(n.data&&n.data.id))rec=all[i];if(rec){fdbReadId(rec.id);return;}}renderTab('home');}catch(e){try{renderTab('home');}catch(_e){}}
+  try{if(n.type==='coachTree'){openTreeCoach();return;}
+    if(n.type==='dotInvite'){sdOpen();DotInvite.inbox();return;}
+    if(n.type==='reminder'){if(n.key.startsWith('life-event-'))navIntent('life');else ndOpen();return;}
+    if(n.type==='daily-share'){dailyShareRead(n);openLivingDotCard();return;}if(n.type==='dot'){var xid=notifDotExchangeId(n.type,n.key,n.data);if(xid){var seen=sdNotifSeenAll();if(seen.indexOf(xid)<0){seen.push(xid);store.set('dotshare_notif_seen',seen.slice(-2000));}}sdOpen();sdFoundView(xid);return;}if(n.type==='future'){var rec=null,all=FutureDotStore.all();for(var i=0;i<all.length;i++)if(all[i].id===(n.data&&n.data.id))rec=all[i];if(rec){fdbReadId(rec.id);return;}}renderTab('home');}catch(e){try{renderTab('home');}catch(_e){}}
 }
 function futureDotNotificationTick(){
   try{
@@ -8848,7 +8851,7 @@ function leRemindTick(){
     if(!r||!r.on||r.firedAt||typeof r.at!=='number'||r.at>now)continue;
     var body='Life event'+(a[i].time?' · '+a[i].time:'')+' · '+new Date(a[i].date+'T12:00:00').toLocaleDateString('en-US',{month:'long',day:'numeric'});
     appNotify(a[i].title,body,'reminder','life-event-'+a[i].id+'-'+r.at,{id:a[i].id});
-    try{if(notifReady())new Notification(a[i].title,{body:body,tag:'le-'+a[i].id});}catch(e){}
+    try{if(!window.MLDPhoneNotifications&&notifReady())new Notification(a[i].title,{body:body,tag:'le-'+a[i].id});}catch(e){}
     r.firedAt=now;changed=true;
   }
   if(changed)leSet(a);
@@ -8859,7 +8862,7 @@ function leRemindTick(){
    invitations and failures never enter it, so counting date===yesterday is
    counting valid received exchanges. Zero → no notification at all. */
 function morningFoundTick(){
-  if(!notifReady())return;
+  if(window.MLDPhoneNotifications||!notifReady())return;
   var tk=todayKey();
   if(store.get('morningFoundKey','')===tk)return;         /* once per local day */
   if(new Date().getHours()<8)return;                       /* around 8:00, local */
@@ -8880,7 +8883,7 @@ function morningFoundTick(){
    In the web build this fires at midnight while open, or once on next wake/open.
    The Android/FCM build can use the same unique-person rule while closed. */
 function midnightConnectionsTick(){
-  if(!notifReady())return;
+  if(window.MLDPhoneNotifications||!notifReady())return;
   var tk=todayKey();
   if(store.get('midnightConnectionsKey','')===tk)return;
   var now=new Date();
@@ -8903,6 +8906,7 @@ function dayReconcile(){
   if(DAY_WATCH===null){DAY_WATCH=k;return;}
   if(k===DAY_WATCH)return;
   DAY_WATCH=k;
+  window.MLDPhoneNotifications?.refresh();
   habits=store.get('habits_'+k,{read:false,write:false,learn:false,create:false,connect:false});
   mood=store.get('mood_'+k,null);
   try{if(typeof curTab!=='undefined'&&typeof renderTab==='function')renderTab(curTab||'home');}catch(e){}
@@ -8911,6 +8915,7 @@ function dayReconcile(){
 function dayTicks(){
   if(document.hidden)return;          /* no hidden-tab polling or notification work */
   dayReconcile();
+  try{treeCoachTick();}catch(e){}
   try{midnightConnectionsTick();}catch(e){}
   try{leRemindTick();}catch(e){}
   try{morningFoundTick();}catch(e){}
@@ -10199,7 +10204,7 @@ function cinSuggestions(){
  return `<div class="cc-prompts" aria-label="Questions for your Coach">${[
  ['leaf','My life journey','my life journey'],['hour','Still waiting','still waiting'],['fav','What matters most','what matters most'],
  ['star','What you notice','What patterns do you see'],['mind','This evening','This evening'],['pen','A letter','A letter'],
- ['goals','Plan my day','What should I do today?'],['flag','My goals','How are my goals?'],['heart','Reflect','Reflect with me'],['week','Coming up','What is coming up?']
+ ['tender','My Tree','my tree of dots'],['goals','Plan my day','What should I do today?'],['flag','My goals','How are my goals?'],['heart','Reflect','Reflect with me'],['week','Coming up','What is coming up?']
  ].map(([k,l,q])=>`<button onclick="coachAsk(this.dataset.q)" data-q="${q}">${cinIcon(k)}${l}</button>`).join('')}</div>`
 }
 function cinCoachHeader(){
@@ -12296,12 +12301,7 @@ function dayRollover(){
   try{if(document.getElementById('lj-today'))ljMidnight();}catch(e){}
   habits=store.get('habits_'+todayKey(),{read:false,write:false,learn:false,create:false,connect:false});
   mood=store.get('mood_'+todayKey(),null);
-  /* notify if the person opted in and granted permission */
-  try{
-    if(store.get('notif',true)&&typeof Notification!=='undefined'&&Notification.permission==='granted'){
-      new Notification('My Last Dot',{body:'A day is complete. Its dot has joined your vault — a new one begins. ✦'});
-    }
-  }catch(e){}
+  // dayReconcile owns the single welcome for this date.
 }
 var ritualBusy=false;
 function midnightRitual(preview){
@@ -13694,20 +13694,168 @@ function toggleTreeMoment(i,button){
   document.getElementById('health-habit-tree').innerHTML=treeSVG();
   buzz(day[key]?10:4);
 }
-function treeCoachNote(){
-  var parent=treeLabel(TREE_MOMENTS[0]);
-  if(!['Talked with Dad','Talked with Nanna'].includes(parent))return '';
-  var days=0, latest=-1, yesterdayLogged=false;
-  for(var i=0;i<=7;i++){
-    var d=new Date();d.setDate(d.getDate()-i);
-    var records=store.get('phabits_'+dateKeyLocal(d),{});
-    if(records['dot:Talked with Dad']||records['dot:Talked with Nanna']){latest=i;break;}
-    if(i>0&&Object.keys(records).some(k=>k.startsWith('dot:')&&records[k])){days++;if(i===1)yesterdayLogged=true;}
+// Use only the active account's Tree. A missing tick says nothing about a real call.
+const TREE_IDEAS = {
+  friend: ['Send a friend an old photo and ask, “What do you remember about this day?”', 'Who still makes you laugh halfway through a story? Send them the first line.'],
+  travel: ['Ask someone who travelled with you which tiny stop they would visit again.', 'Plan a little detour together, even if it’s just a different way home.'],
+  help: ['Think of someone with a full day. Is there one small task you could take off their hands?', 'Try asking, “I’ve got ten minutes. What can I do for you?”'],
+  thanks: ['Tell someone exactly what they did that made your day easier. The detail is the gift.', 'Who taught you something you still use? Tell them where it showed up today.'],
+  step: ['What would a five-minute beginning look like? Give it a place in this Dot.', 'Pick one thing you’ve been saving for “someday”. Try just the first step.'],
+  again: ['What did you once love doing badly? Give yourself ten minutes to be a beginner again.', 'Open the page you left unfinished. One more line counts.'],
+  learn: ['Ask someone you love to teach you one thing they do without thinking.', 'Follow a small question today. Save the most surprising answer.'],
+  make: ['Make a tiny thing for one particular person. Even a crooked drawing can go on a fridge.', 'What could you finish before your tea gets cold? Make that.'],
+  memory: ['Write down one ordinary detail from today. One day it might bring the whole room back.', 'If today were a photograph, what would be just outside the frame? Write that down.'],
+  voice: ['Leave your future self ten seconds of your voice. Start with “Right now, I’m…”', 'With their permission, save the sound of someone telling their favourite joke.'],
+  story: ['Ask, “What were you like at my age?” Give the answer time to wander.', 'Ask about a family photo. Who was behind the camera?'],
+  stay: ['At your next goodbye, try “One more cup?”', 'Leave a few minutes at the end of a conversation. Sometimes the best part comes then.'],
+  call: ['A reason to call can be as small as “I saw something that reminded me of you.”', 'Who would recognise you from one word? If it feels right, say hello.'],
+  laugh: ['What two words would make an old friend laugh? Send just those.', 'Tell someone the story you can never finish without laughing.'],
+  unsaid: ['Try finishing “I’m glad you…” You can keep the words to yourself or share them.', 'Write the thank-you you wanted to say at the time. Decide later whether to send it.'],
+  remember: ['What little phrase of theirs do you still say? Keep it in a Memory Dot if you like.', 'Think of a song that takes you back to someone. Let it play once.']
+};
+function treeHistory(){
+  const rows=TREE_MOMENTS.map((moment,index)=>{
+    const label=treeLabel(moment), kind=moment[0];
+    const family=TREE_PARENT_OPTIONS[kind];
+    // Changing the spelling of a parent does not reset a conversation.
+    // Grandparents and remembrance entries are distinct moments.
+    const labels=family?.slice(0,2).includes(label)?family.slice(0,2):[label];
+    return {index,kind,label,keys:labels.map(x=>'dot:'+x),latest:null,week:0};
+  });
+  const today=dotCalendarDay(todayKey());
+  const prefix='tld_phabits_';
+  const dates=[];
+  for(let i=0;i<localStorage.length;i++){
+    const key=localStorage.key(i);
+    if(key?.startsWith(prefix))dates.push(key.slice(prefix.length));
   }
-  var name=parent.substring(12);
-  if(latest===0)return '';
-  var message=days===7?'You’ve marked moments for a week, with no talk with '+name+' recorded. If it feels right, give him a call.':yesterdayLogged?'Yesterday’s tree has no talk with '+name+' marked. If it feels right, give him a call and ask what made him smile.':'';
-  return message?'<p class="protection-note">'+message+'</p>':'';
+  for(const date of dates.sort().reverse()){
+    const serial=dotCalendarDay(date);
+    if(serial===null||serial>today)continue;
+    const marks=store.get('phabits_'+date,{});
+    for(const row of rows){
+      if(!row.keys.some(k=>marks[k]===true))continue;
+      if(row.latest===null){row.latest=date;row.days=today-serial;}
+      if(today-serial<7)row.week++;
+    }
+  }
+  return rows;
+}
+function treePrompt(row){
+  const choice=Math.floor(dotCalendarDay(todayKey())/7)%2;
+  if(TREE_IDEAS[row.kind])return TREE_IDEAS[row.kind][choice];
+  const who=row.label.split(' ').pop();
+  if(row.label.startsWith('Remembered')){
+    return 'If you’d like, keep a little of '+who+' in today’s Dot. A saying, a recipe, or the way a room sounded.';
+  }
+  const prompts=row.kind==='mum'
+    ? ['A little “'+who+', I just wanted to hear your voice” might be enough today.', 'If it feels right, ask '+who+', “What made you smile today?” Stay for the whole story.']
+    : ['If you feel like calling '+who+', try “Tell me something about you I’ve never heard.”', 'A few minutes with '+who+' could start with “Remember when we…”'];
+  return prompts[choice];
+}
+function treeMomentCard(row){
+  const days=row.days;
+  let note;
+  if(days===0)note='You marked “'+row.label+'” today. What small detail would you like to remember?';
+  else if(days==null)note='Your Tree has no “'+row.label+'” entry yet. '+treePrompt(row);
+  else{
+    const ago=days===1?'yesterday':days===7?'a week ago':days+' days ago';
+    note='You last marked “'+row.label+'” '+ago+'. '+treePrompt(row);
+  }
+  const actions=[{l:'Open Tree of Dots',f:"journeyVisit('health','health-habit-tree')"}];
+  if(days===0)actions.push({l:'Save a memory',f:'openMemDot()'});
+  else actions.push({l:'Remind me',f:'treeReminder('+row.index+')'});
+  const card=rCard({eyebrow:'Tree of Dots',title:days===0?'A moment worth keeping':row.label,note,actions});
+  card.symbol='tender';
+  return card;
+}
+function treeReminder(index){
+  const row=treeHistory()[index];
+  if(row)rmSheet(/^(Talked with|Called) /.test(row.label)?'A moment for '+row.label.split(' ').pop():'Tree of Dots · '+row.label,treePrompt(row));
+}
+function treeDue(rows){
+  return rows.filter(r=>r.days>=7).sort((a,b)=>{
+    // Rotate equally old moments. Prefer a fresh seven-day anniversary.
+    const day=dotCalendarDay(todayKey());
+    return (a.days%7)-(b.days%7)||((day+a.index)%rows.length)-((day+b.index)%rows.length);
+  });
+}
+function treeCoachNote(){
+  const rows=treeHistory();
+  const due=treeDue(rows)[0];
+  if(due)return coachCardsHTML([treeMomentCard(due)]);
+  const marked=rows.filter(r=>r.days===0);
+  return marked.length?coachCardsHTML([treeMomentCard(marked[0])]):'';
+}
+function treeQuestion(text){
+  const questions=[
+    [/\b(mom|mommy|mum|mummy|mother|amma|grandma|grandmother)\b/,'mum'],
+    [/\b(dad|daddy|father|nanna|grandpa|grandfather)\b/,'dad'],
+    [/\b(meet|met|catch up with) (a |my )?friends?\b/,'friend'],
+    [/\b(travelled|traveled|travel together)\b/,'travel'],
+    [/\b(thanked|thank you|gratitude)\b/,'thanks'],
+    [/\b(helped someone|help someone)\b/,'help'],
+    [/\b(old story|old stories)\b/,'story'],
+    [/\b(what to say|said the unsaid)\b/,'unsaid'],
+    [/\b(who should i call|who to call|reconnect|family|parents)\b/,'family'],
+    [/\b(tree|moments?)\b/,'tree']
+  ];
+  const rows=treeHistory();
+  const exact=rows.find(r=>text.includes(r.label.toLowerCase()));
+  if(exact)return [treeMomentCard(exact)];
+  const topic=questions.find(([match])=>match.test(text))?.[1];
+  if(!topic)return null;
+  if(topic==='tree')return [...treeDue(rows).slice(0,3).map(treeMomentCard),treeWeekCard(rows)];
+  if(topic==='family'){
+    const family=rows.slice(0,2).filter(r=>r.latest);
+    return family.length?family.map(treeMomentCard):[treeWeekCard(rows)];
+  }
+  const row=rows.find(r=>r.kind===topic);
+  if(TREE_PARENT_OPTIONS[topic] && /grand/.test(text)!==row.label.startsWith('Called')){
+    return [rCard({title:'Personalise family dots',note:'The entry available here is “'+row.label+'”. Choose the relationship you want to record in your Tree of Dots.',actions:[{l:'Open Tree of Dots',f:"journeyVisit('health','health-habit-tree')"}]})];
+  }
+  return [treeMomentCard(row)];
+}
+function treeWeekCard(rows){
+  const total=rows.reduce((n,r)=>n+r.week,0);
+  const summary=rows.filter(r=>r.week).sort((a,b)=>b.week-a.week).slice(0,3)
+    .map(r=>r.label+' on '+r.week+(r.week===1?' day':' days')).join(' · ');
+  const card=rCard({title:'The moments you made room for',
+    note:total?total+(total===1?' moment':' moments')+' marked in the last seven days. '+summary+'. Which one would you like to carry into tomorrow?':'Your tree is waiting for its first marked moment. A thank-you, an old story, or a call just because can be enough.',
+    actions:[{l:'Open Tree of Dots',f:"journeyVisit('health','health-habit-tree')"}]});
+  card.symbol='tender';
+  return card;
+}
+// Group anniversaries on the same day into one private prompt.
+function treeCoachSchedule(){
+  if(!store.get('coachTreeAlerts',true))return [];
+  const dates=new Set();
+  for(const row of treeHistory()){
+    if(!row.latest||row.days>7)continue;
+    const due=new Date(row.latest+'T18:00:00');
+    due.setDate(due.getDate()+7);
+    dates.add(dateKeyLocal(due));
+  }
+  return Array.from(dates).sort();
+}
+function openTreeCoach(){
+  renderTab('coach');
+  const rows=treeHistory();
+  const due=treeDue(rows);
+  const cards=due.length?due.slice(0,3).map(treeMomentCard):[treeWeekCard(rows)];
+  chatLog.push({role:'ai',cards,text:cardsText(cards)});
+  renderCoach(document.getElementById('app-content'));
+  scrollChat();
+}
+function treeCoachTick(){
+  if(!U||!store.get('notif',true)||new Date().getHours()<18)return;
+  const key='coach-tree-'+todayKey();
+  if(notifAll().some(n=>n.key===key)||!treeCoachSchedule().includes(todayKey()))return;
+  const title='A little moment, a week later';
+  const body='A Dot you lit last week has a question for you.';
+  if(appNotify(title,body,'coachTree',key)&&!window.MLDPhoneNotifications&&notifReady()){
+    try{new Notification(title,{body,tag:key});}catch(e){}
+  }
 }
 const TREE_BRANCHES='M144 186 C144 150 140 130 144 108 M144 128 C120 112 96 104 74 96 M144 118 C170 100 196 92 218 90 M144 108 C130 84 118 66 108 50 M144 104 C160 76 172 58 180 40';
 function treeSVG(){
@@ -16190,6 +16338,8 @@ function cardsWeekly(s){
 
     if(w.goals.length)out.push(rCard({icon:'target',accent:'#A262F0',eyebrow:'Journeys',
       lines:w.goals.slice(0,3).map(function(g){return g.name+' \u2014 '+g.done+' of '+g.total+' ('+g.pct+'%)';})}));
+    const nextMoment=treeDue(treeHistory())[0];
+    if(nextMoment)out.push(treeMomentCard(nextMoment));
     out.push(rCard({icon:'spark',accent:'#BE91F4',eyebrow:'For next week',quote:w.recommendation}));
     return out;
   }catch(e){}
@@ -16610,17 +16760,13 @@ function reportLife(s){
 }
 /* routing — the report for a fresh open, structured answers for questions */
 function coachWholeAppCards(s){
-  var week=cWeekKeys(7),out=[];
+  var out=[];
   function card(title,note,action,label){
-    const item=cCard({title,note,actions:[{l:label,f:action}]});
+    const item=rCard({title,note,actions:[{l:label,f:action}]});
     item.symbol=({'Open Tree of Dots':'tender','Open memories':'photo','Open Dot Share':'share','Review reminders':'nudge','Explore my goals':'goals'})[label];
     return item;
   }
-  var moments=TREE_MOMENTS.map(function(m){
-    return {label:treeLabel(m),days:week.filter(function(day){return !!store.get('phabits_'+day,{})[momentKey(m)];}).length};
-  });
-  var total=moments.reduce(function(n,m){return n+m.days;},0);
-  out.push(card('The moments you made room for',total?total+' moments marked across your last seven calendar days. '+moments.filter(function(m){return m.days;}).slice(0,3).map(function(m){return m.label+' on '+m.days+' day(s)';}).join('. ')+'. Which one would you like to carry into tomorrow?':'Your tree is waiting for its first marked moment. A thank-you, an old story, or a call just because can be enough.',"renderTab('health')",'Open Tree of Dots'));
+  out.push(treeWeekCard(treeHistory()));
   if(s.reminders.length||s.nudgesDue.length)out.push(card('A promise to come back to',s.reminders.length+' unfinished reminders and '+s.nudgesDue.length+' due nudges are recorded. Open your schedule to choose what deserves attention first.',"coachAsk('What is coming up?')",'Review reminders'));
   var idle=s.goalData.filter(function(g){return g.idle>=7;}).sort(function(a,b){return b.idle-a.idle;})[0];
   if(idle)out.push(card('A small way back',idle.name+' has no goal entry recorded for '+idle.idle+' days. What is one step small enough to begin today?', "coachAsk('How are my goals?')",'Explore my goals'));
@@ -16670,7 +16816,8 @@ function coachRouteCards(q){
   var s=coachSnapshot();
   var overview=coachWholeAppCards(s);
   if(/everything|all sections|whole app|plan my day|what should i do/.test(t))return overview;
-  if(/tree|dad|mum|mother|father|family|moment/.test(t))return [overview[0]];
+  const personal=/insurance|safeguard|nominee/.test(t)?null:treeQuestion(t);
+  if(personal)return personal;
   if(/protect|insurance|safeguard|nominee/.test(t))return overview.filter(function(c){return c.title==='Care for the people in your circle';});
   if(/share|connection|friend|received|sent/.test(t))return overview.filter(function(c){return c.title==='The people in your Dots';});
   if(/future dot|sealed|legacy/.test(t))return overview.filter(function(c){return c.title==='Words for another day';});
@@ -18465,7 +18612,7 @@ function sdUnreadReceived(){var seen=sdNotifSeenAll(),m={};seen.forEach(function
 function sdBellHtml(){var n=sdUnreadReceived().length;return '<button class="sd-notif" onclick="sdNotifications()" aria-label="Dot Share notifications'+(n?' · '+n+' new':'')+'">'+icon('bell',19)+(n?'<span class="sd-notif-badge">'+(n>99?'99+':n)+'</span>':'')+'</button>';}
 function sdNotifications(){
   SD.phase='notifications';var el=document.getElementById('dot-share');if(!el)return;
-  var a=foundAll(),today=todayKey(),hc=haloCounts(today),seen=sdNotifSeenAll(),sm={};seen.forEach(function(k){sm[k]=1;});a.forEach(function(r){sm[sdRecvKey(r)]=1;});store.set('dotshare_notif_seen',Object.keys(sm).slice(-200));
+  var a=foundAll(),today=todayKey(),hc=haloCounts(today),seen=sdNotifSeenAll(),sm={};seen.forEach(function(k){sm[k]=1;});a.forEach(function(r){sm[sdRecvKey(r)]=1;});store.set('dotshare_notif_seen',Object.keys(sm).slice(-2000));
   try{notifMarkExchangesRead(a.map(function(r){return r&&r.id;}));}catch(e){}
   var h='<div class="sd-top"><button class="sd-x" onclick="SD.phase=\'open\';sdMount()" aria-label="Back">‹</button><div class="sd-h">Notifications</div></div><div class="sd-scroll stg-scroll">'+
     '<div class="sd-notif-summary"><div><strong>'+hc.recv+'</strong><span>Dots received today</span></div><div><strong>'+hc.people+'</strong><span>people in today\'s Dot</span></div></div>';
@@ -19364,12 +19511,15 @@ function sdPastPaint(cb,paintState){
    authenticated user (dotexReceive below) — never by drafts, failures,
    invitations or demo data. Until the backend is connected it is simply
    empty, and every "found you" surface stays truthfully silent. */
+// The most recent Dots stay available locally. Serve the rest of the authenticated
+// Firestore snapshot in memory without filling the device's localStorage quota.
+let earlierReceived=[];
 function foundAll(){
   var a=store.get('dotex_recv',[]);if(!Array.isArray(a))return [];
-  var seen={},out=[],changed=false;
+  var seen=Object.create(null),out=[],changed=false;
   a.forEach(function(r){var id=r&&r.id?String(r.id):null;if(id&&seen[id]){changed=true;return;}if(id)seen[id]=1;if(r)out.push(r);});
   if(changed)store.set('dotex_recv',out);              /* heal older duplicate listener rows */
-  return out;
+  return out.concat(earlierReceived);
 }
 function sdSentKey(e){
   return String((e&&e.x)||((e&&e.uid)||'')+'|'+((e&&e.mlid)||'')+'|'+((e&&e.at)||0));
@@ -19682,30 +19832,31 @@ function sdSentContentHTML(e,rerenderName){
   return body+sdMediaActionsHTML('sent',key,e,rerenderName);
 }
 
-function dotexReceive(rec){
-  /* the exchange service hands verified deliveries here ·
-     {from,mlid,type,at,date,sourceDate?,sourceDotN?} */
-  if(!rec||!rec.from||!rec.date)return;
-  var a=foundAll();
-  if(rec.id&&a.some(function(r){return r.id===rec.id;}))return;   /* duplicate listener events never double-count */
-  a.unshift(rec);if(a.length>80)a.length=80;
-  store.set('dotex_recv',a);
-  /* EVERY genuine new internal Dot asks the recipient's notification service
-     to surface it immediately. The exchange listener is deduped by id, so a
-     Firestore re-emit cannot notify twice. Closed-app push is handled by the
-     production FCM trigger on dotExchanges create; this web fallback is honest. */
-  try{
-    if(typeof NotificationService!=='undefined'){
-      NotificationService.localNotify(
-        'A Dot found you',
+function dotexReceive(rec){return dotexReceiveBatch([rec]);}
+function dotexReceiveBatch(records){
+  const previous=foundAll(),known=new Set(previous.map(sdRecvKey)),fresh=[];
+  for(const rec of records){
+    if(!rec||!rec.from||!rec.date||known.has(sdRecvKey(rec)))continue;
+    known.add(sdRecvKey(rec));fresh.push(rec);
+  }
+  if(!fresh.length)return;
+  const all=previous.concat(fresh).sort((a,b)=>(b.at||0)-(a.at||0));
+  let keep=Math.min(all.length,200);
+  while(keep>0&&!store.set('dotex_recv',all.slice(0,keep)))keep=Math.floor(keep/2);
+  if(keep)earlierReceived=all.slice(keep);
+  else earlierReceived=fresh.concat(earlierReceived);
+  // The notification centre keeps the latest 120 items. The inbox above keeps every
+  // available exchange, including when a long disconnection exceeded the FCM limit.
+  const read=new Set(sdNotifSeenAll());
+  fresh.slice(-120).forEach(function(rec){
+    if(read.has(sdRecvKey(rec))||rec.status==='opened')return;
+    try{
+      NotificationService.localNotify(rec.id?.startsWith('dr_')?'Someone replied to your Dot':'A Dot found you',
         rec.from+' sent you a Dot. Open Dot Share to see it.',
-        'dot-received-'+(rec.id||String(rec.at||Date.now())),
-        'dot',{exchangeId:rec.id||null}
-      );
-    }
-  }catch(e){}
-  /* if the person is on Dot Share, the day updates in place · no page refresh */
-  try{if(SD&&SD.phase==='open'){haloRender();sdZone();}}catch(e){}
+        'dot-received-'+(rec.id||String(rec.at||Date.now())), 'dot',{exchangeId:rec.id||null});
+    }catch(e){}
+  });
+  try{if(SD&&SD.phase==='open'){haloRender();sdZone();}else if(SD?.phase==='found')sdFoundView(SD.focusExchange,SD.foundLimit);}catch(e){}
 }
 function haloDirection(person){
   if(person.sent && person.recv)return 'both';
@@ -19847,10 +19998,21 @@ var CIRC_LABELS=['Mother','Father','Wife','Husband','Partner','Son','Daughter','
 /* ═══ FOUND YOU · a quiet record of Dots that reached my life ═══
    Not an inbox: no threads, no unread pressure, no badges. Each row is a
    real received exchange record; historical Dots keep BOTH dates. */
-function sdFoundView(){
+function sdFoundView(focus,limit){
   SD.phase='found';
+  SD.focusExchange=typeof focus==='string'?focus:null;
+  SD.foundLimit=Math.max(80,Number(limit)||80);
   var el=document.getElementById('dot-share');
   var a=foundAll(),t=todayKey();
+  var host=document.querySelector('#dot-share .sd-scroll');
+  var offset=limit&&host?host.scrollTop:0;
+  const match=SD.focusExchange&&a.find(r=>r.id===SD.focusExchange);
+  if(match){
+    a=[match,...a.filter(r=>r!==match)];
+    const seen=sdNotifSeenAll();
+    if(!seen.includes(match.id))store.set('dotshare_notif_seen',[...seen,match.id].slice(-2000));
+    notifMarkExchangesRead([match.id]);
+  }
   function dayLabel(d){
     var diff=Math.round((new Date(t)-new Date(d))/MS);
     if(diff<=0)return 'Today';
@@ -19864,7 +20026,7 @@ function sdFoundView(){
   if(!a.length){
     h+='<div class="stg-once" style="text-align:center;margin-top:1.4rem">No Dot has found you yet.</div>'+
       '<div class="stg-resolve-s" style="text-align:center;max-width:270px;margin:.4rem auto 0">When someone brings their Dot to you, it will arrive here quietly.</div>';
-  }else a.slice(0,80).forEach(function(r){
+  }else a.slice(0,SD.foundLimit).forEach(function(r){
     var m=null;circAll().forEach(function(c){if((r.mlid&&c.mlid===r.mlid)||c.name.toLowerCase()===String(r.from||'').toLowerCase())m=c;});
     var hist=r.sourceDate&&r.sourceDate!==r.date;
     h+='<div class="stg-sentrow sd-history-row"><div class="stg-sentrow-t"><span class="pt-dotp" aria-hidden="true"></span> '+esc(r.from)+
@@ -19874,8 +20036,10 @@ function sdFoundView(){
       sdReceivedContentHTML(r,'found')+
       '</div>';
   });
+  if(a.length>SD.foundLimit)h+='<button class="btn ghost sm" onclick="sdFoundView(SD.focusExchange,SD.foundLimit+80)">Show earlier Dots</button>';
   h+='</div><div class="sd-acts stg-acts"><button class="btn sm" onclick="SD.phase=\'open\';sdMount()">Done</button></div>';
   el.innerHTML=h;
+  if(offset)el.querySelector('.sd-scroll').scrollTop=offset;
 }
 function sdCircle(){
   SD.phase='circle';SD.cid=null;
@@ -21249,7 +21413,7 @@ function rmFire(r,occurrenceAt){
   appNotify(r.title,body,'reminder','reminder-'+r.id+'-'+occurrenceAt,{id:r.id});
   var shown=false;
   try{
-    if(('Notification' in window)&&Notification.permission==='granted'){
+    if(!window.MLDPhoneNotifications&&('Notification' in window)&&Notification.permission==='granted'){
       new Notification(r.title,{body:body,tag:r.id});
       shown=true;
     }
@@ -21322,7 +21486,7 @@ function rmSheet(title,body){
   '<div style="display:flex;gap:.5rem;margin-top:.4rem">'+
   '<button class="btn sm" id="rm-save" onclick="rmSaveSheet()">Set reminder</button>'+
   '<button class="btn ghost sm" style="background:var(--elev2)" onclick="rmClose()">Cancel</button></div>'+
-  '<div class="caption info" style="margin-top:.9rem;line-height:1.6">Reminders live on this device and arrive while My Last Dot is open — anything missed greets you the moment you return.</div>'+
+  '<div class="caption info" style="margin-top:.9rem;line-height:1.6">'+(window.MLDPhoneNotifications?'Allow notifications for reminders when the app is closed.':'Reminders appear while the website is open. Missed reminders appear when you return.')+'</div>'+
   '</div>';
   document.body.appendChild(w);
   requestAnimationFrame(function(){w.classList.add('on');});
@@ -21348,6 +21512,10 @@ function rmSaveSheet(){
   if(!t){if(st){st.textContent='Give the reminder a name first.';st.style.color='var(--pink)';}return;}
   if(!dt){if(st){st.textContent='Choose a date.';st.style.color='var(--pink)';}return;}
   var when=new Date(dt+'T'+tm+':00');
+  if(repBtn?.getAttribute('data-rmrep')==='once'&&when.getTime()<=Date.now()){
+    if(st)st.textContent='Choose a future time for this reminder.';
+    return;
+  }
   if(isNaN(when.getTime())){if(st){st.textContent='That date and time could not be read.';st.style.color='var(--pink)';}return;}
   if(st){st.textContent='Asking permission…';st.style.color='var(--label3)';}
   var save=document.getElementById('rm-save');
@@ -25387,6 +25555,9 @@ function bootEnterApp(){
   /* AUTH.enter() can legitimately fire twice (boot routing, then again once
      cloud bootstrap resolves). Rendering twice is harmless; arming timers,
      gestures and observers twice is not. */
+  // When a tap cold-starts Android, auth may finish before the app layer is visible.
+  // Recheck the pending tap only after the home view has finished its first render.
+  if(window.dotMobile?.route)setTimeout(()=>window.dotMobile.route(),0);
   if(window.__tldArmed)return;
   window.__tldArmed=true;
   scheduleMidnight();initGestures();
@@ -32225,7 +32396,7 @@ var MyLastIdService={
    document can never double-count, and Found You / halo / morning summary
    all keep working from one store. */
 var DotExchangeService=(function(){
-  var unsub=null,outUnsub=null,seen={},generation=0;
+  var unsub=null,outUnsub=null,seen=Object.create(null),generation=0;
   function refsOf(d){
     var refs=Array.isArray(d.mediaRefs)?d.mediaRefs.slice():[];
     if(!refs.length&&d.mediaRef&&Array.isArray(d.mediaRef.items))refs=d.mediaRef.items.slice();
@@ -32341,15 +32512,20 @@ var DotExchangeService=(function(){
         unsub=db.collection('dotExchanges').where('recipientUid','==',uid)
           .onSnapshot(function(snap){
             if(!current())return;
+            const incoming=[];
             snap.forEach(function(doc){
-              if(seen[doc.id])return;                   /* listener-level dedupe */
-              seen[doc.id]=1;
-              var rec=mapDoc(doc.id,doc.data());
-              /* only real internal exchanges reach Found You */
-              if(rec.status!=='sent'&&rec.status!=='opened')return;
-              if(rec.recipientUid&&rec.recipientUid!==uid)return;  /* defense in depth */
-              try{dotexReceive(rec);}catch(e){TLDLog.warn('recv map fail',doc.id);}
+              if(seen[doc.id])return;
+              const data=doc.data();
+              if(data.status!=='sent'&&data.status!=='opened')return;
+              incoming.push(mapDoc(doc.id,data));
             });
+            // Restore by actual send time, irrespective of Firestore document ID order.
+            incoming.sort((a,b)=>a.at-b.at);
+            const valid=incoming.filter(rec=>rec.recipientUid===uid);
+            try{
+              dotexReceiveBatch(valid);
+              for(const rec of valid)seen[rec.id]=1;
+            }catch(e){TLDLog.warn('Could not update the Dot inbox.');}
           },function(err){
             if(!current())return;            var code=err&&err.code;
             if(code==='failed-precondition')TLDLog.error('inbox needs index: dotExchanges(recipientUid+sentAt) \u2014 create it in the console');
@@ -32394,7 +32570,7 @@ var DotExchangeService=(function(){
       generation++;dailyShareStop();
       if(unsub){try{unsub();}catch(e){}unsub=null;}
       if(outUnsub){try{outUnsub();}catch(e){}outUnsub=null;}
-      seen={};
+      seen=Object.create(null);earlierReceived=[];
       TLDLog.info('dot exchange listeners stopped');
     },
     markOpened:function(db,id){
@@ -32501,7 +32677,7 @@ var NotificationService={
     tag=notifCanonicalKey(type,tag||('notice-'+Date.now()),data||null);
     var fresh=appNotify(title,body,type,tag,data||null);
     if(!fresh)return false;                            /* one exchange, one alert */
-    if(!notifReady())return false;
+    if(window.MLDPhoneNotifications||!notifReady())return false;
     try{new Notification(title,{body:body,tag:tag,renotify:false});return true;}catch(e){return false;}
   },
   timezone:function(){
@@ -33053,7 +33229,14 @@ function refreshConnections(){
  button.style.animation='none';if(people.length>8){button.style.position='relative';button.style.left='auto';button.style.top='auto';button.style.transform='none';}else{button.style.position='absolute';button.style.left='-22px';button.style.top='-22px';var angle=(-90+i*360/n)*Math.PI/180;button.style.transform='translate('+Math.round(Math.cos(angle)*radius)+'px,'+Math.round(Math.sin(angle)*radius)+'px)';}});
  var summary=document.querySelector('#dot-share .dsviz-counts'),counts=haloCounts(todayKey());if(summary)summary.textContent=!counts.people?'No connections yet.':counts.people+' '+(counts.people===1?'person':'people')+' · '+counts.sent+' Dots you sent · '+counts.recv+' Dots found you';
 }
-function bind(){var next=authUid();if(next===uid)return;var generation=++bindGeneration;off.forEach(function(f){f();});off=[];uid=next;received=[];sent=[];if(current){current.busy=false;close();}else if(el('di-wrap'))close();if(!next)return;dotexInit(function(ok){if(!ok||authUid()!==next||generation!==bindGeneration)return;['recipientUid','senderUid'].forEach(function(field){off.push(firebase.firestore().collection('dotInvites').where(field,'==',next).onSnapshot(function(s){if(uid!==next||generation!==bindGeneration)return;var rows=[];s.forEach(function(d){rows.push(Object.assign({id:d.id},d.data()));});rows.sort(function(a,b){return b.sourceDate.localeCompare(a.sourceDate);});if(field==='recipientUid')received=rows;else sent=rows;drawInbox();refreshConnections();},function(){if(el('di-list'))el('di-list').textContent='Invitations are unavailable. Check the connection and invite service setup.';}));});});}
+function bind(){var next=authUid();if(next===uid)return;var generation=++bindGeneration;off.forEach(function(f){f();});off=[];uid=next;received=[];sent=[];if(current){current.busy=false;close();}else if(el('di-wrap'))close();if(!next)return;dotexInit(function(ok){if(!ok||authUid()!==next||generation!==bindGeneration)return;['recipientUid','senderUid'].forEach(function(field){off.push(firebase.firestore().collection('dotInvites').where(field,'==',next).onSnapshot(function(s){if(uid!==next||generation!==bindGeneration)return;var rows=[];s.forEach(function(d){rows.push(Object.assign({id:d.id},d.data()));});rows.sort(function(a,b){return b.sourceDate.localeCompare(a.sourceDate);});if(field==='recipientUid'){
+  received=rows;
+  for(const invite of rows){
+    if(invite.inviteStatus==='pending'&&invite.recipientUid===next){
+      appNotify('You were invited into a Dot','Someone saved a place for you in their day.','dotInvite','dot-invite-'+invite.id,{inviteId:invite.id});
+    }
+  }
+}else sent=rows;drawInbox();refreshConnections();},function(){if(el('di-list'))el('di-list').textContent='Invitations are unavailable. Check the connection and invite service setup.';}));});});}
 return {open:open,close:close,edit:edit,mode:mode,resolve:resolve,clearRecipient:clearRecipient,send:send,inbox:inbox,view:view,join:function(id){update(id,true);},keep:function(id){update(id,false);},records:records,bind:bind,snapshot:snapshot,orbit:orbit};
 })();
 if(typeof AuthService!=='undefined')AuthService.onAuthStateChanged(function(){DotInvite.bind();});
@@ -33351,9 +33534,20 @@ function mldMemoryOnDate(key){
   openMemDot();memGo('create');
   var input=document.getElementById('mem-date');if(input){input.value=key;input.min=U.dob||'';}memCapturePolicy();
 }
+function toggleDailyShareAlerts(){
+  if(store.set('dailyShareAlerts',!store.get('dailyShareAlerts',true)))renderTab('profile');
+}
+function toggleTreeCoachAlerts(){
+  if(store.set('coachTreeAlerts',!store.get('coachTreeAlerts',true)))renderTab('profile');
+}
 function mldMidnightSettings(){
+  const coach=store.get('coachTreeAlerts',true);
   var enabled=store.get('midnightWelcome',true);
-  return '<section class="card"><div class="headline">Welcome each new dot</div><p class="footnote">At 12:00 AM: “Yesterday’s dot has joined the vault. A new day and five fresh rituals are here.”</p><button class="btn ghost sm" onclick="mldToggleMidnight()">'+(enabled?'Turn off midnight welcome':'Turn on midnight welcome')+'</button><p class="caption info">Phone alerts need notifications enabled. Delivery time depends on your phone settings. On the website, this welcome appears when the app is open.</p></section>';
+  return '<section class="card"><div class="headline">Welcome each new dot</div><p class="footnote">At 12:00 AM “One purple Dot just opened its eyes gently. Around here, we call it Today - The Dot Yellow”</p><button class="btn ghost sm" onclick="mldToggleMidnight()">'+(enabled?'Turn off midnight welcome':'Turn on midnight welcome')+'</button><p class="caption info">Phone alerts need notifications enabled. Delivery time depends on your phone settings. On the website, this welcome appears when the app is open.</p></section>'+
+    '<section class="card"><div class="headline">Coach Dot reminders</div>'+
+    '<p class="footnote">At 6 PM, revisit moments you last marked in your Tree a week ago. Family details stay inside the app. One alert at most per day on this device.</p>'+
+    '<button class="btn ghost sm" onclick="toggleTreeCoachAlerts()">'+(coach?'Turn off Coach reminders':'Turn on Coach reminders')+'</button></section>'+
+    (window.MLDPhoneNotifications?'<section class="card"><div class="headline">Daily Dot Share</div><p class="footnote">A 10 AM reminder to invite someone into your day.</p><button class="btn ghost sm" onclick="toggleDailyShareAlerts()">'+(store.get('dailyShareAlerts',true)?'Turn off daily invitation reminder':'Turn on daily invitation reminder')+'</button></section>':'');
 }
 async function mldToggleMidnight(){
   var on=!store.get('midnightWelcome',true);store.set('midnightWelcome',on);
@@ -33364,8 +33558,11 @@ async function mldToggleMidnight(){
   var original=renderProfile;renderProfile=function(c){original(c);var anchor=c.querySelector('.nrow')?.closest('.card')||c.querySelector('#profile-backup');if(anchor)anchor.insertAdjacentHTML('beforebegin',mldMidnightSettings());};
   var tick=dayReconcile;dayReconcile=function(){
     var prior=DAY_WATCH;tick();
-    if(!prior||prior===todayKey()||!U||!store.get('midnightWelcome',true))return;
-    appNotify('Welcome to your new dot','Your dot is complete. May today hold something meaningful.','general','new-dot-'+todayKey());
+    if(!prior||prior===todayKey()||!U||!store.get('notif',true)||!store.get('midnightWelcome',true))return;
+    const title='One purple Dot just opened its eyes gently.',body='Around here, we call it Today - The Dot Yellow';
+    if(appNotify(title,body,'general','new-dot-'+todayKey())&&!window.MLDPhoneNotifications&&notifReady()){
+      try{new Notification(title,{body,tag:'new-dot-'+todayKey()});}catch(e){}
+    }
   };
   var toggle=toggleNotif;toggleNotif=function(ev,fromQuest){var pending=toggle(ev,fromQuest);if(window.mldNativeMidnight)window.mldNativeMidnight.sync(store.get('notif',true)).catch(function(){shToast('Midnight notification could not be updated.');});return pending;};
 })();
@@ -33441,8 +33638,7 @@ function mldPhoneNotificationSettings(){
 }
 (function(){
   var original=renderProfile;renderProfile=function(c){original(c);var anchor=c.querySelector('.nrow')?.closest('.card')||c.querySelector('#profile-backup');if(anchor)anchor.insertAdjacentHTML('beforebegin',mldPhoneNotificationSettings());if(window.MLDPhoneNotifications)MLDPhoneNotifications.paint();};
-  // A notification can open Found you before the first inbox snapshot arrives.
-  var receive=dotexReceive;dotexReceive=function(record){receive(record);if(typeof SD!=='undefined'&&SD.phase==='found')sdFoundView();};
+
 })();
 
 </script>
