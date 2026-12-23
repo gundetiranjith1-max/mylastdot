@@ -8633,9 +8633,50 @@ main{max-width:580px}
 var SPW_BASE=950, SPW_STEP=72; /* kept \u00b7 splash exit timing still reads these */
 
 /* ═══════════ STATE (unchanged) ═══════════ */
+
+function cleanRituals(v){
+ if(!v)return null;
+ const out={};
+ for(const key of ['read','write','learn','create','connect'])if(typeof v[key]==='boolean')out[key]=v[key];
+ return Object.keys(out).length?out:null;
+}
+function safeTree(v){
+ const out={};
+ for(const k of Object.keys(v||{}))if(k.startsWith('dot:')&&typeof v[k]==='boolean'&&
+   (TREE_MOMENTS.some(m=>'dot:'+m[1]===k)||Object.values(TREE_PARENT_OPTIONS).some(xs=>xs.includes(k.slice(4)))))out[k]=v[k];
+ return out;
+}
+function safeShield(v){
+ const out={};
+ for(const k of ['tIns','hIns','aIns','vIns','homeIns','fund','nominee','checkIn','meetingPlace','handover'])
+   if(typeof v?.[k]==='boolean')out[k]=v[k];
+ if(v?.treeLabels){out.treeLabels={};for(const k of ['dad','mum'])if(Number.isInteger(v.treeLabels[k]))out.treeLabels[k]=v.treeLabels[k];}
+ if(v?.circle){
+   const c=v.circle, circle={notes:{}};
+   for(const k of ['mode','avatar','partner','sons','daughters','nominee'])if(['string','number'].includes(typeof c[k]))circle[k]=c[k];
+   for(const [key,ids] of Object.entries(c.notes||{}))if(/^(Single|Married)-[0-9]$/.test(key)&&Array.isArray(ids))circle.notes[key]=ids.filter(i=>['string','number'].includes(typeof i));
+   out.circle=circle;
+ }
+ return out;
+}
+function cleanGoalLog(v){const d={...v};delete d.mood;delete d.energy;return d;}
+function cleanLocal(k,v){
+ if(!v)return v;
+ if(k==='user')delete v.health;
+ if(k.startsWith('habits_'))return cleanRituals(v);
+ if(k.startsWith('phabits_'))return safeTree(v);
+ if(k==='shield')return safeShield(v);
+ if(k==='nudges'&&Array.isArray(v))return v.filter(n=>n&&!['exercise','meditation','checkup','dental','eye'].includes(n.cat));
+ if(k==='gdots')for(const n of Object.keys(v))if(Array.isArray(v[n]))v[n]=v[n].map(cleanGoalLog);
+ return v;
+}
+function retiredCloudPath(c,id){
+ return c==='medicalRecords'||(c==='health'&&id!=='protection')||
+ (c==='settings'&&/^(phys|emergency|medlog|health|mood_|phabits_|habits_)/.test(id));
+}
 var STORE_FAIL_AT=0;
 var store={
-  get:function(k,d){try{var v=localStorage.getItem('tld_'+k);return v?JSON.parse(v):d;}catch(e){return d;}},
+  get:function(k,d){try{var v=localStorage.getItem('tld_'+k);return v?(cleanLocal(k,JSON.parse(v))??d):d;}catch(e){return d;}},
   set:function(k,v){try{localStorage.setItem('tld_'+k,JSON.stringify(v));return true;}catch(e){
     /* quota or storage failure: the person is told, nothing old is deleted,
        nothing new is silently lost — every caller already checks `false` */
@@ -8647,7 +8688,7 @@ var store={
     return false;}}
 };
 var U=store.get('user',null);
-var habits=store.get('habits_'+todayKey(),{sleep:false,move:false,read:false,breathe:false,water:false});
+var habits=store.get('habits_'+todayKey(),{read:false,write:false,learn:false,create:false,connect:false});
 var mood=store.get('mood_'+todayKey(),null);
 var journal=store.get('journal',[]);
 var extraGoals=store.get('extraGoals',[]);
@@ -8664,7 +8705,7 @@ var MOOD_EMOJI=['😔','😐','🙂','😊','🤩'];
 /* the words beside those faces · Today writes them under each tile and the
    share postcard reads the very same list, so they can never disagree */
 var MOOD_WORD=['Heavy','Low','Okay','Bright','Radiant'];
-var HABIT_NAMES={sleep:'Slept 8 hours',move:'Moved 30 minutes',read:'Read 20 minutes',breathe:'Meditated',water:'Drank water'};
+var HABIT_NAMES={read:'Read',write:'Write',learn:'Learn',create:'Create',connect:'Connect'};
 
 /* ═══ CANONICAL LOCAL DAY ENGINE ═══
    A Dot is a LOCAL calendar day. The old engine used toISOString (UTC), so
@@ -8862,7 +8903,7 @@ function dayReconcile(){
   if(DAY_WATCH===null){DAY_WATCH=k;return;}
   if(k===DAY_WATCH)return;
   DAY_WATCH=k;
-  habits=store.get('habits_'+k,{sleep:false,move:false,read:false,breathe:false,water:false});
+  habits=store.get('habits_'+k,{read:false,write:false,learn:false,create:false,connect:false});
   mood=store.get('mood_'+k,null);
   try{if(typeof curTab!=='undefined'&&typeof renderTab==='function')renderTab(curTab||'home');}catch(e){}
   try{if(typeof fdbSync==='function')fdbSync();}catch(e){}
@@ -8899,71 +8940,71 @@ function ageYrs(dob){return (Date.now()-new Date(dob).getTime())/(MS*365.25);}
 function daysLeft(h){return Math.max(0,Math.ceil((new Date(h).getTime()-Date.now())/MS));}
 function fmt(n){return Number(n).toLocaleString();}
 function esc(s){var d=document.createElement('div');d.textContent=s;return d.innerHTML;}
-/* ═══════════════════════════════════════════════════════════════════════════
-   THE BODY SERVICE · one calculation, everywhere
-   ── ARCHITECTURE RULE (never break) ─────────────────────────────────────────
-   CANONICAL JOURNEY   DOB → Final Sunset (or the default 80) → dots
-   HEALTH ESTIMATE     DOB + lifestyle indicators → Body Age
-   The two are SEPARATE systems. Nothing computed here may ever change the
-   number of Remaining Dots, the Final Sunset, or make a mortality prediction.
-   Body Age is a lifestyle estimate — never a diagnosis, never "exact".
-   ── BACKWARD COMPATIBILITY ──────────────────────────────────────────────────
-   normalizeHealth() reads both the old schema {smoke:yes/no, alcohol, exercise,
-   sleep, bmi} and the expanded one, without ever rewriting the stored record.
-   Unknown fields mean unknown — missing data is NEVER read as unhealthy.
-   ═══════════════════════════════════════════════════════════════════════════ */
-function normalizeHealth(h){
-  h=h||{};
-  var n={smoke:'',alcohol:'',exmin:null,strength:null,sit:'',
-         sleepHrs:'',sleepQ:'',food:'',stress:'',
-         heightCm:'',weightKg:'',waistCm:'',
-         rhr:'',bpKnown:null,bpSys:'',bpDia:'',
-         conds:[],hba1c:'',sugar:'',chol:''};
-  /* new-schema values pass straight through \u00b7 the enumerated fields only when
-     they speak the NEW vocabulary, so a legacy 'yes'/'no'/'moderate' always
-     falls through to the mapping below instead of hiding inside the field */
-  var VOC={smoke:['never','former','occasional','daily','vape'],
-           alcohol:['never','occasional','weekly','frequent'],
-           sit:['<4','4-6','6-8','8-10','10+'],
-           sleepHrs:['<6','6-7','7-9','>9'],
-           sleepQ:['poor','fair','good','verygood'],
-           food:['poor','balanced','whole'],
-           stress:['low','moderate','high']};
-  Object.keys(VOC).forEach(function(k){
-    if(h[k]!==undefined&&h[k]!==null&&VOC[k].indexOf(h[k])>=0)n[k]=h[k];});
-  ['heightCm','weightKg','waistCm','rhr','bpSys','bpDia','hba1c','sugar','chol'].forEach(function(k){
-    if(h[k]!==undefined&&h[k]!==null)n[k]=h[k];});
-  if(typeof h.exmin==='number'&&isFinite(h.exmin))n.exmin=h.exmin;
-  if(typeof h.strength==='number'&&isFinite(h.strength))n.strength=h.strength;
-  if(h.bpKnown===true||h.bpKnown===false)n.bpKnown=h.bpKnown;
-  if(Object.prototype.hasOwnProperty.call(h,'conds')&&Object.prototype.toString.call(h.conds)==='[object Array]')n.conds=h.conds.slice();
-  /* legacy → expanded, non-destructively (the stored record is never rewritten) */
-  if(!n.smoke){if(h.smoke==='yes')n.smoke='daily';else if(h.smoke==='no')n.smoke='never';}
-  if(!n.alcohol){if(h.alcohol==='heavy')n.alcohol='frequent';
-    else if(h.alcohol==='moderate')n.alcohol='weekly';
-    else if(h.alcohol==='no')n.alcohol='never';}
-  if(n.exmin===null){if(h.exercise==='daily')n.exmin=210;
-    else if(h.exercise==='moderate')n.exmin=90;
-    else if(h.exercise==='never')n.exmin=0;}
-  if(!n.sleepHrs){if(h.sleep==='8+')n.sleepHrs='7-9';
-    else if(h.sleep==='7')n.sleepHrs='6-7';
-    else if(h.sleep==='<6')n.sleepHrs='<6';}
-  /* legacy 'bmi' is deliberately ignored — subjective body-type labels retired */
-  return n;
-}
-/* how many of the key indicators the person has actually shared */
-function vitalityCompleteness(n){
-  var have=0,total=10;
-  if(n.smoke)have++;if(n.alcohol)have++;if(n.exmin!==null)have++;
-  if(n.sleepHrs)have++;if(n.sleepQ)have++;if(n.food)have++;if(n.stress)have++;
-  if(n.sit)have++;if(n.rhr||(n.bpKnown&&n.bpSys))have++;
-  if(n.strength!==null)have++;
-  return have/total;
-}
-/* the one weighting table · gentle, whole-year, clamped — never false precision */
-function hOffset(){return 0;}
-function vitalityCalc(){return {vitalityAge:null,delta:0,positiveFactors:[],improvementFactors:[],normalized:{},completeness:0};}
-function lifeScore(){var a=ageYrs(U.dob),h=hOffset(U.health),g=(U.goals||[]).length+extraGoals.length;
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+function lifeScore(){var a=ageYrs(U.dob),h=0,g=(U.goals||[]).length+extraGoals.length;
   return Math.round(Math.min(99,Math.max(15,78+g*2-h*3-a*.1)));}
 /* the eightieth birthday, as a real date · built from the date-of-birth string
    so it keeps the same UTC-midnight convention a horizon chosen in Profile has.
@@ -9119,7 +9160,7 @@ function vaultMemory(){
 
 /* ═══════════ ONBOARDING ═══════════ */
 var obStep=0;
-var obData={name:'',dob:'',horizon:'',health:{},goals:[]};
+var obData={name:'',dob:'',horizon:'',goals:[]};
 var obHG=0;   /* which Body group is open \u00b7 0..6, calm progressive steps */
 var GOAL_OPTS=['Career Growth','Start a Business','Buy a Home','Get Married','Have Children','Travel the World','Write a Book','Financial Freedom','Fitness Goals','Learn New Skills','Leave a Legacy'];
 
@@ -9260,33 +9301,33 @@ function obHorizonChange(){
   '<div class="caption num" style="margin-left:auto;text-align:right">'+fmt(d)+'<br>total</div></div></div>';
 }
 /* ─── Body group helpers · targeted updates, zero re-render on a tap ─── */
-function obVQ(label,k,cur,opts){
-  return '<div class="ob-vq"><div class="eyebrow" style="margin-bottom:.5rem">'+label+'</div>'+
-  '<div class="vit-pills" data-vk="'+k+'">'+opts.map(function(o){
-    return '<button class="pill'+(cur===o[0]?' on':'')+'" onclick="obH(\''+k+'\',\''+o[0]+'\',this)" aria-pressed="'+(cur===o[0])+'">'+o[1]+'</button>';
-  }).join('')+'</div></div>';
-}
-function obH(k,v,btn){
-  obData.health[k]=v;
-  if(btn&&btn.parentElement){                    /* the row updates in place — nothing moves */
-    var kids=btn.parentElement.children;
-    for(var i=0;i<kids.length;i++){kids[i].classList.remove('on');kids[i].setAttribute('aria-pressed','false');}
-    btn.classList.add('on');btn.setAttribute('aria-pressed','true');
-  }
-}
-function obHNum(k,el){
-  var v=String(el.value||'').trim();
-  obData.health[k]=v===''?'':(isFinite(parseFloat(v))?parseFloat(v):'');
-}
-function obCond(c){
-  var n=normalizeHealth(obData.health),a=n.conds.slice();
-  if(c==='none')a=a.indexOf('none')>=0?[]:['none'];
-  else{var i=a.indexOf(c);if(i>=0)a.splice(i,1);else{a.push(c);var z=a.indexOf('none');if(z>=0)a.splice(z,1);}}
-  obData.health.conds=a;renderOnboard();
-}
-function obVNext(){if(obHG>=6){obHG=0;obNext(3);}else{obHG++;renderOnboard();}}
-function obVBack(){if(obHG<=0)obBack();else{obHG--;renderOnboard();}}
-function obHealth(k,v){obData.health[k]=v;renderOnboard();}   /* legacy alias · nothing renders it now */
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 /* ─── Step 4 · selection may never move the layout (fixed check slot) ─── */
 function obGoal(btn,g){
   var i=obData.goals.indexOf(g);
@@ -9934,7 +9975,7 @@ function cinClockRefresh(){
  const t=document.querySelector('.ct-main');
  if(!t||document.hidden||curTab!=='home')return;
  if(t.dataset.day!==todayKey()){
-  habits=store.get('habits_'+todayKey(),{sleep:false,move:false,read:false,breathe:false,water:false});
+  habits=store.get('habits_'+todayKey(),{read:false,write:false,learn:false,create:false,connect:false});
   mood=store.get('mood_'+todayKey(),null);
   renderTab('home');
  }else startClock();
@@ -10031,7 +10072,7 @@ function cinWorld(g){
  if(/food|eat (good|well|better|healthy)|fruit|nutri|hydrate|drink water|diet|cook|vegetable|meals?/i.test(g))return 'fruit';
  if(type==='book'||type==='study'||/book|writ|novel|learn|study|read|school|educat/i.test(g))return 'author';
  if(type==='travel'||/travel|world|visit|explore|country|abroad|vacation|trip|tour|flight/i.test(g))return 'luggage';
- if(type==='fit'||/walk|sport|marathon|yoga|mindful|meditat|sleep|peace|family|love|friend|kindness|gratitude|habit|prayer|grow|garden/i.test(g))return 'wellbeing';
+ if(/peace|family|love|friend|kindness|gratitude|habit|prayer|grow|garden/i.test(g))return 'wellbeing';
  if(type==='home')return 'house';
  if(type==='biz'||/work|business|career|job|startup|company|launch|save|invest/i.test(g))return 'success';
  return 'climb';
@@ -10192,7 +10233,7 @@ function cinWeek(m){
   return `<div>${cinIcon(i===2?'bolt':k)}<span>${i===2?'Consistency':item.name}</span><b>${i===2?m.recorded+' / 7 days':n==null?'—':n+'%'}</b><i><s style="width:${n||0}%"></s></i></div>`
  }).join('');
  const key=show?m.opportunity?.id:'';
- const action=!show||/Keep Moving|Protect Your Sleep/.test(focus.title)?"navIntent('home')":key==='goals'?"navIntent('goals')":`mrOpen('${key||'habits'}')`;
+ const action=!show?"navIntent('home')":key==='goals'?"navIntent('goals')":`mrOpen('${key||'habits'}')`;
  return `<section class="cc-panel cc-week">
  <header>${cinIcon('week')}<b>Your Last 7 Days</b><time>${date(keys[0])} – ${date(keys[6])}</time></header>
  <svg class="cc-waves" viewBox="0 0 400 55" preserveAspectRatio="none" aria-hidden="true"><defs><linearGradient id="cc-blue" x2=".25" y2="1"><stop stop-color="#12d7ff"/><stop offset=".5" stop-color="#0751ba"/><stop offset="1" stop-color="#05134a"/></linearGradient></defs>
@@ -10236,9 +10277,9 @@ function renderHome(c){
   var done=Object.keys(habits).filter(function(k){return habits[k];}).length;
   var h=new Date().getHours();
   var greet=h<12?'Good morning':h<17?'Good afternoon':'Good evening';
-  var HABITS_DEF={sleep:'Sleep',move:'Move',read:'Read',breathe:'Breathe',water:'Water'};
+  var HABITS_DEF=HABIT_NAMES;
   /* move and breathe use ritual-only glyphs · see ritmove/ritair above */
-  var HABIT_ICON={sleep:'moon',move:'ritmove',read:'book',breathe:'ritair',water:'drop'};
+  var HABIT_ICON={read:'book',write:'pen',learn:'cap',create:'spark',connect:'heart'};
   var MOODS=MOOD_EMOJI;
   var MOOD_LAB=MOOD_WORD;
   var chain=chainCount();
@@ -10253,7 +10294,7 @@ function renderHome(c){
   html+='<div class="tsec"><div class="tsec-h"><span class="eyebrow">'+cinIcon('goals')+'Today\u2019s focus</span>'+
   '<span class="caption info num" id="t-ritcount">'+done+' of 5 rituals</span></div>'+
   '<div class="card t-card mood-card" style="margin-bottom:0;padding:1.35rem 1.2rem">'+
-  '<div class="t-sub" id="mood-question">How does today feel?</div>'+
+  '<div class="t-sub" id="mood-question">How does today feel?</div><div class="footnote" style="margin:0 0 .75rem">Optional · Saved on this device only</div>'+
   '<div class="tile5 mood-options" role="group" aria-labelledby="mood-question">'+
   MOODS.map(function(m,i){return '<button class="tile'+(mood===i?' on':'')+'" onclick="setMood('+i+')" aria-label="'+MOOD_LAB[i]+'" aria-pressed="'+(mood===i)+'">'+
   '<span class="mood-frame">'+cinMood(i)+'</span><span class="lab">'+MOOD_LAB[i]+'</span></button>';}).join('')+'</div>'+
@@ -10412,46 +10453,46 @@ function setMood(i){
       }
       if(tiles[i]){tiles[i].classList.add('on');tiles[i].setAttribute('aria-pressed','true');playMood(tiles[i],i);}
       todayPatchAsk();todayPatchStreak();
-      daySync();                                /* the Day document, quietly */
+
       return;                                   /* done · nothing else moved */
     }
   }
   renderTab(curTab||'home');
 }
-/* ═══ one habit system, observed by two screens ═══
-   The five shared habits live in a single record; Health's seven extras live
-   beside them. Whichever screen you are on stays on screen — only the state
-   changes, and both views read the same truth. */
-var SHARED_HABIT={sleep:1,move:1,read:1,breathe:1,water:1};
+
+
+
+
+var SHARED_HABIT={read:1,write:1,learn:1,create:1,connect:1};
 /* the ritual just kept · read once by Today so only that symbol lights up.
    It carries no meaning beyond that frame and is never stored. */
 var ritLit='';
 /* the merged truth for today, wherever you look at it from */
 function hAll(){
-  var p=phabits();
-  return {sleep:!!habits.sleep,move:!!habits.move,breathe:!!habits.breathe,water:!!habits.water,read:!!habits.read,
-    stretch:!!p.stretch,food:!!p.food,fruit:!!p.fruit,veg:!!p.veg,nosmoke:!!p.nosmoke,noalc:!!p.noalc,walk:!!p.walk};
+return {...habits};
+
+
 }
 /* the single entry point every habit control uses, from either screen */
 function habitToggle(k){
   var on;
-  if(SHARED_HABIT[k]){
+  if(Object.hasOwn(SHARED_HABIT,k)){
     habits[k]=!habits[k];
     if(!store.set('habits_'+todayKey(),habits)){habits[k]=!habits[k];return;}
     refreshBest();
      daySync();                       /* one day = one canonical Day document */
     on=habits[k];
   }else{
-    var p=phabits();
-    p[k]=!p[k];
-    store.set('phabits_'+todayKey(),p);
-    try{if(typeof TLDData!=='undefined')TLDData.syncHealthDay(todayKey());}catch(e){}
-    on=p[k];
+    return;
+
+
+
+
   }
   buzz(on?10:4);
   ritLit=(SHARED_HABIT[k]&&on)?k:'';             /* which symbol takes the light */
   if(curTab==='home'&&SHARED_HABIT[k]&&todayPatchRitual(k,on)){}
-  else if(curTab==='health'&&healthPatchHabit(k,on)){}
+
   else renderTab(curTab||'home');               /* stay exactly where you are */
   protectionRefresh();
   if(on){
@@ -10474,14 +10515,14 @@ function todayPatchRitual(k,on){
   todayPatchAsk();todayPatchStreak();cinPatch(tile,on);
   return true;
 }
-function healthPatchHabit(k,on){
-  var chip=document.querySelector('#app-content .hab-chip[data-habit="'+k+'"]');
-  var tree=document.getElementById('health-habit-tree');
-  if(!chip||!tree)return false;
-  chip.classList.toggle('on',on);chip.setAttribute('aria-pressed',on?'true':'false');
-  tree.innerHTML=treeSVG();
-  return true;
-}
+
+
+
+
+
+
+
+
 function toggleHabit(k){habitToggle(k);}
 
 /* ── LIFE ── */
@@ -12253,7 +12294,7 @@ function drawRemainGrid(canvasId,W,remain){
 /* ── Midnight: the day completes and descends into the vault ── */
 function dayRollover(){
   try{if(document.getElementById('lj-today'))ljMidnight();}catch(e){}
-  habits=store.get('habits_'+todayKey(),{sleep:false,move:false,read:false,breathe:false,water:false});
+  habits=store.get('habits_'+todayKey(),{read:false,write:false,learn:false,create:false,connect:false});
   mood=store.get('mood_'+todayKey(),null);
   /* notify if the person opted in and granted permission */
   try{
@@ -12763,9 +12804,9 @@ function skyContext(m){
     var gd=(typeof gdotsAll==='function')?gdotsAll():{};
     Object.keys(gd).forEach(function(g){(gd[g]||[]).forEach(function(x){
       if(x.d===m.date)c.goals.push(g+(x.min?' · '+x.min+' min':''));});});
-    ((typeof medAll==='function')?medAll():[]).forEach(function(r){
-      var v=(typeof medNorm==='function')?medNorm(r):r;
-      if(v.d===m.date)c.health.push(v.title+(v.doctor?' · '+v.doctor:''));});
+
+
+
     ((typeof memAll==='function')?memAll():[]).forEach(function(x){
       if(x.date===m.date){c.memories.push(x);if(x.location&&!c.location)c.location=x.location;}});
     var lp=(typeof lpAll==='function')?lpAll():{};
@@ -12940,12 +12981,12 @@ function skyPanel(m){
       h+='<div class="sky-p-row"><span class="sky-p-dot" style="background:#FFB84A"></span>'+esc(g)+'</div>';});
     h+='</div>';
   }
-  if(c.health.length){
-    h+='<div class="sky-p-sec"><span class="eyebrow">Health moments</span>';
-    c.health.slice(0,3).forEach(function(x){
-      h+='<div class="sky-p-row"><span class="sky-p-dot" style="background:#30D158"></span>'+esc(x)+'</div>';});
-    h+='</div>';
-  }
+
+
+
+
+
+
   /* the controls that already existed, unchanged in behaviour */
   h+='<div class="sky-p-acts">'+
   '<button class="btn sm" onclick="msToggleDone(\''+m.id+'\','+(m.done?'false':'true')+')">'+(m.done?'Mark as ahead':'Mark reached ✦')+'</button>'+
@@ -12990,587 +13031,592 @@ function saveLegacy(){
 }
 
 
-/* ── HEALTH → PROTECTION CENTER ──
-   "Every healthy choice protects another precious dot."
-   Stores (device-local, Firestore-ready):
-   phabits_{date}: {stretch,food,fruit,veg,nosmoke,noalc,walk:bool}   (joins core habits)
-   shield: {hIns,tIns,aIns,vIns,homeIns,fund,nominee,medcard:bool, blood:string}
-   phys: {steps,water,sleep,hr,bp,sugar,weight,exmin}
-   medlog: [{id,d,type,note}]   emergency: {c1,c2,blood,donor,meds,allergies,doctor} */
-var protUI={edit:'',medQ:''};
-var PHAB_DEF={stretch:'Stretching',food:'Healthy food',fruit:'Fruits',veg:'Vegetables',nosmoke:'No smoking',noalc:'No alcohol',walk:'Walking'};
-var CORE_TREE={water:'Water',move:'Exercise',breathe:'Meditation',sleep:'Good sleep',read:'Reading'};
-/* one meaningful symbol per habit · same family, same weight, everywhere */
-var HAB_IC={water:'drop',move:'ritmove',breathe:'ritair',sleep:'moon',read:'book',
-  stretch:'stretch',food:'leaf',fruit:'fruit',veg:'sprout',nosmoke:'ban',noalc:'noalc',walk:'steps'};
-/* Health habits live entirely in their own store — never in Today's rituals.
-   Sleep, Exercise, Meditation, Water and Reading appear in both sections by
-   name, but each section tracks its own completion independently. */
-function phabits(){return store.get('phabits_'+todayKey(),
-  {sleep:false,move:false,breathe:false,water:false,read:false,
-   stretch:false,food:false,fruit:false,veg:false,nosmoke:false,noalc:false,walk:false});}
-function togglePHabit(k){habitToggle(k);}
-function shieldGet(){return store.get('shield',{hIns:false,tIns:false,aIns:false,vIns:false,homeIns:false,fund:false,nominee:false,medcard:false,blood:''});}
-function shieldStatusText(sh){var keys=['hIns','tIns','aIns','vIns','homeIns','fund','nominee'];return keys.filter(function(k){return sh[k];}).length+' of 7 safeguards in place';}
-function healthPatchProtection(k,on){
-  var card=document.getElementById('health-protection'),viz=document.getElementById('health-shield-viz'),msg=document.getElementById('health-shield-status');
-  if(!card||!viz||!msg)return false;
-  protectionRefresh();var sh=shieldGet();viz.innerHTML=shieldSVG();msg.textContent=shieldStatusText(sh);
-  if(k){var row=card.querySelector('[data-shield="'+k+'"]');if(row){row.classList.toggle('on',on);row.setAttribute('aria-pressed',on?'true':'false');var st=row.querySelector('.prot-st');if(st)st.textContent=on?'Activated':'Not activated';var tick=row.querySelector('.tick');if(on&&!tick)row.insertAdjacentHTML('beforeend','<span class="tick">✓</span>');else if(!on&&tick)tick.remove();}}
-  return true;
-}
-function shieldToggle(k){var sh=shieldGet();sh[k]=!sh[k];store.set('shield',sh);buzz(5);if(!healthPatchProtection(k,sh[k]))renderTab('health');hSync('protection');}
-function shieldBlood(v){var sh=shieldGet();sh.blood=v.trim();store.set('shield',sh);healthPatchProtection();hSync('protection');}
-function physGet(){return store.get('phys',{steps:'',water:'',sleep:'',hr:'',bp:'',sugar:'',weight:'',exmin:''});}
-function physSave(){
-  var p={};['steps','water','sleep','hr','bp','sugar','weight','exmin'].forEach(function(k){
-    var el=document.getElementById('ph-'+k);p[k]=el?el.value.trim():'';});
-  store.set('phys',p);protUI.edit='';renderTab('health');hSync('physical');
-}
-function emerGet(){return store.get('emergency',{c1:'',c2:'',blood:'',donor:false,meds:'',allergies:'',doctor:''});}
-function emerSave(){
-  var e=emerGet();
-  ['c1','c2','meds','allergies','doctor'].forEach(function(k){var el=document.getElementById('em-'+k);if(el)e[k]=el.value.trim();});
-  var b=document.getElementById('em-blood');if(b)e.blood=b.value.trim();
-  store.set('emergency',e);protUI.edit='';renderTab('health');hSync('emergency');
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+function shieldGet(){return safeShield(store.get('shield',{}));}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 /* one quiet door for the canonical Day document · local is already saved,
    the DOM is already patched, and the cloud never triggers a render */
 function daySync(){
   try{if(typeof TLDData!=='undefined'&&TLDData.modeName()==='firebase')
     TLDData.sync('days',todayKey(),TLDData.days.read(todayKey()));}catch(e){}
 }
-/* one quiet door for every Health cloud write · local is already saved */
-function hSync(which){try{if(typeof TLDData!=='undefined')TLDData.syncHealthDoc(which);}catch(e){}}
-function emerDonor(){var e=emerGet();e.donor=!e.donor;store.set('emergency',e);renderTab('health');hSync('emergency');}
-function medAll(){return store.get('medlog',[]);}
-/* ═══════════ MEDICAL TIMELINE · a lifelong health record ═══════════
-   Every event carries its own story and its own documents.
-   store medlog: [{id,schema:2,title,d,type,hospital,doctor,diagnosis,notes,
-                   attachments:[{name,mime,size,url|null,kind}],
-                   meds:[{name,dose,freq,start,end,notes}],
-                   followUp,created}]
-   Records written before this version (schema 1) keep working untouched.
-   Private by design: device mode keeps medical data local; authenticated Firebase mode syncs it privately under the person's own UID. */
-var MED={open:'',edit:'',att:[],meds:[]};
-var MED_TYPES=['Doctor visit','Blood report','Prescription','Vaccination','Dental','Eye check','X-ray','MRI','CT scan','ECG','Surgery','Allergy','Diagnosis','Medicine','Report'];
-var MED_ICON={'Doctor visit':'steth','Blood report':'drop','Prescription':'book','Vaccination':'spark','Dental':'spark','Eye check':'sun','X-ray':'pulse','MRI':'pulse','CT scan':'pulse','ECG':'pulse','Surgery':'heart','Allergy':'wind','Diagnosis':'chart','Medicine':'drop','Report':'cal'};
-var MED_REMIND=[['Follow-up visit','once'],['Doctor appointment','once'],['Medication','daily'],['Blood test','monthly'],['Annual check-up','yearly'],['Vaccine','yearly']];
-var MED_FREQ=['Once a day','Twice a day','Three times a day','Weekly','Monthly','As needed'];
-function medSetAll(a){
-  try{store.set('medlog',a);return true;}
-  catch(e){shToast('Storage is full — try a smaller attachment, or export a backup first.');return false;}
-}
-/* every record, old or new, read through one shape */
-function medNorm(m){
-  return {id:m.id,schema:m.schema||1,
-    title:m.title||m.type||'Record',
-    d:m.d||todayKey(),type:m.type||'Report',
-    hospital:m.hospital||'',doctor:m.doctor||'',
-    diagnosis:m.diagnosis||'',notes:m.notes||m.note||'',
-    attachments:m.attachments||[],meds:(m.meds||[]).map(medNormMed),
-    followUp:m.followUp||'',
-    /* the appointment's own time and how far ahead to be told \u00b7 records saved
-       before this version simply have neither, and read as 09:00 / a day before,
-       which is exactly what they did before */
-    followUpTime:m.followUpTime||'',followUpLead:m.followUpLead||'1d',
-    created:m.created||0};
-}
-/* one shape for a medicine \u00b7 a medicine stored before reminders existed has
-   no mid, no remind and no at, and every one of those reads as "no reminder" */
-function medNormMed(x){
-  x=x||{};
-  return {mid:x.mid||'',name:x.name||'',dose:x.dose||'',freq:x.freq||'Once a day',
-    start:x.start||'',end:x.end||'',notes:x.notes||'',
-    remind:!!x.remind,at:x.at||''};
-}
-var MED_LEAD=[['at','At the time'],['1h','1 hour before'],['1d','1 day before']];
-/* \u2500\u2500 reminders, written into the app's own reminder store \u2500\u2500
-   Nothing new is invented here: rmAll/rmSet/rmSchedule already exist, already
-   fall back to a toast when notifications are not permitted, and already catch
-   up on anything missed while the app was closed. A `src` tag is added to each
-   reminder this creates so the set belonging to a record can be replaced or
-   removed wholesale \u2014 no orphans when a medicine or a record is deleted.
-   Reminders reach the person while the app is open, and as notifications when
-   they allow them. Nothing here can wake a closed browser, and nothing here
-   says otherwise. The shape is ready for real local notifications when this is
-   wrapped for Android. */
-function medTimeLabel(hhmm){
-  var p=String(hhmm||'').split(':');
-  if(p.length<2)return '';
-  var d=new Date();d.setHours(+p[0]||0,+p[1]||0,0,0);
-  try{return d.toLocaleTimeString([],{hour:'numeric',minute:'2-digit'});}catch(e){return hhmm;}
-}
-function medAtISO(hhmm){
-  var p=String(hhmm||'').split(':');
-  var d=new Date();d.setHours(+p[0]||0,+p[1]||0,0,0);
-  return d.toISOString();
-}
-/* the moment a visit reminder should arrive \u00b7 0 when there is nothing to
-   remind about, including an appointment that has already passed */
-function medVisitAt(rec){
-  if(!rec||!rec.followUp)return 0;
-  var p=String(rec.followUpTime||'09:00').split(':');
-  var d=new Date(rec.followUp+'T00:00:00');
-  if(isNaN(d.getTime()))return 0;
-  d.setHours(+p[0]||0,+p[1]||0,0,0);
-  var when=d.getTime();
-  var lead=rec.followUpLead||'1d';
-  if(lead==='1h')when-=3600000;
-  else if(lead==='1d')when-=86400000;
-  return when>Date.now()?when:0;
-}
-function medLeadLabel(k){
-  for(var i=0;i<MED_LEAD.length;i++)if(MED_LEAD[i][0]===k)return MED_LEAD[i][1];
-  return MED_LEAD[2][1];
-}
-/* every reminder this record owns is replaced in one pass */
-function medSyncReminders(rec){
-  if(typeof rmAll!=='function'||typeof rmSet!=='function')return;
-  var mine='med:'+rec.id+':', visit='visit:'+rec.id;
-  var keep=rmAll().filter(function(r){
-    var src=r.src||'';
-    return src.indexOf(mine)!==0 && src!==visit;
-  });
-  var n=Date.now();
-  (rec.meds||[]).forEach(function(x,i){
-    if(!x.remind||!x.at||!x.mid)return;      /* no time chosen \u2192 no reminder */
-    keep.push({id:'rm'+n+'-'+i,schema:1,src:mine+x.mid,
-      title:'Medicine \u00b7 '+x.name,
-      body:(x.dose?x.dose+' \u00b7 ':'')+'Scheduled for '+medTimeLabel(x.at),
-      at:medAtISO(x.at),repeat:'daily',
-      created:n,lastFired:0,done:false,channel:'pending'});
-  });
-  var v=medVisitAt(rec);
-  if(v){
-    keep.push({id:'rv'+n,schema:1,src:visit,
-      title:'Doctor visit \u00b7 '+(rec.doctor||rec.title||'Appointment'),
-      body:medVisitLine(rec),
-      at:new Date(v).toISOString(),repeat:'once',
-      created:n,lastFired:0,done:false,channel:'pending'});
-  }
-  rmSet(keep);
-  if(typeof rmSchedule==='function')rmSchedule();
-}
-function medVisitLine(rec){
-  if(!rec||!rec.followUp)return '';
-  var d=new Date(rec.followUp+'T12:00:00');
-  var when=d.toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'});
-  var t=rec.followUpTime?(' \u00b7 '+medTimeLabel(rec.followUpTime)):'';
-  return when+t+(rec.hospital?' \u00b7 '+rec.hospital:'');
-}
-/* every reminder a deleted record owned goes with it */
-function medDropReminders(id){
-  if(typeof rmAll!=='function')return;
-  var mine='med:'+id+':', visit='visit:'+id;
-  rmSet(rmAll().filter(function(r){
-    var src=r.src||'';
-    return src.indexOf(mine)!==0 && src!==visit;
-  }));
-  if(typeof rmSchedule==='function')rmSchedule();
-}
-/* permission is asked once, on the first reminder the person turns on, and
-   never again if they have already answered either way */
-var MED_PERM={asked:false};
-function medAskPerm(){
-  if(MED_PERM.asked)return;
-  MED_PERM.asked=true;
-  try{
-    if(!('Notification' in window))return;
-    if(Notification.permission!=='default')return;
-    if(typeof rmPerm!=='function')return;
-    rmPerm(function(x){
-      if(x==='granted')shToast('Reminders can reach you as notifications now.');
-    });
-  }catch(e){}
-}
-function medById(id){var a=medAll();for(var i=0;i<a.length;i++)if(a[i].id===id)return medNorm(a[i]);return null;}
+function hSync(){if(typeof TLDData!=='undefined')TLDData.syncHealthDoc('protection');}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 function medAgeAt(dateStr){
   if(!U||!U.dob||typeof msAgeAt!=='function')return '';
   var at=msAgeAt(dateStr);
   if(at.before)return '';
   return at.y+(at.m?' yr '+at.m+' mo':' yrs');
 }
-function medMatch(m,q){
-  if(!q)return true;
-  var n=medNorm(m);
-  var hay=(n.title+' '+n.type+' '+n.hospital+' '+n.doctor+' '+n.diagnosis+' '+n.notes+' '+n.d+' '+
-    n.meds.map(function(x){return x.name+' '+x.dose+' '+x.freq;}).join(' ')+' '+
-    n.attachments.map(function(x){return x.name;}).join(' ')).toLowerCase();
-  return hay.indexOf(q)>=0;
-}
-function medOpen(id){MED.open=MED.open===id?'':id;renderTab('health');}
-/* ── the editor ── */
-function medNew(){
-  protUI.medOpen=true;MED.edit='new';MED.att=[];MED.meds=[];MED.open='';protUI.edit='med';renderTab('health');}
-function medEditExisting(id){
-  var m=medById(id);if(!m)return;
-  MED.edit=id;MED.att=m.attachments.slice();MED.meds=m.meds.slice();
-  MED.open=id;protUI.edit='med';renderTab('health');
-}
-function medCancel(){MED.edit='';MED.att=[];MED.meds=[];protUI.edit='';renderTab('health');}
-function medPickType(btn){
-  var row=document.getElementById('med-types');
-  if(row)for(var i=0;i<row.children.length;i++)row.children[i].classList.remove('on');
-  btn.classList.add('on');
-}
-/* attachments: images are compressed inline, documents are kept when small
-   enough for this device and otherwise recorded by name until cloud storage */
-function medAttach(inp){
-  var fs=inp.files;if(!fs||!fs.length)return;
-  var note=document.getElementById('med-att-note');
-  if(note)note.textContent='adding…';
-  var n=Math.min(fs.length,6),done=0;
-  function medDone(){
-    done++;
-    if(done>=n){
-      var el=document.getElementById('med-att-note');
-      if(el)el.textContent=MED.att.length+' attached';
-      medAttRefresh();
-    }
-  }
-  for(var i=0;i<n;i++)(function(f){
-    var kind=/^image\//.test(f.type)?'image':(/pdf/.test(f.type)?'pdf':(/^audio\//.test(f.type)?'voice':(/^video\//.test(f.type)?'video':'file')));
-    if(kind==='image'){
-      compressImage(f,1200,function(url){
-        MED.att.push({name:f.name,mime:f.type,size:f.size,url:url||null,kind:'image'});
-        medDone();
-      });
-    }else if(f.size<=600000){
-      var r=new FileReader();
-      r.onload=function(){MED.att.push({name:f.name,mime:f.type,size:f.size,url:r.result,kind:kind});medDone();};
-      r.onerror=function(){MED.att.push({name:f.name,mime:f.type,size:f.size,url:null,kind:kind});medDone();};
-      r.readAsDataURL(f);
-    }else{
-      MED.att.push({name:f.name,mime:f.type,size:f.size,url:null,kind:kind});
-      shToast('"'+f.name+'" is too large to keep on this device — its details are recorded.');
-      medDone();
-    }
-  })(fs[i]);
-}
-function medAttListHTML(){
-  if(!MED.att.length)return '';
-  return '<div class="med-atts">'+MED.att.map(function(a,i){
-    var preview=a.kind==='image'&&a.url
-      ?'<img src="'+a.url+'" alt="Attached image" loading="lazy" decoding="async"/>'
-      :(a.kind==='voice'&&a.url
-        ?'<audio controls preload="metadata" src="'+a.url+'"></audio>'
-        :'<span class="med-att-ic">'+icon(medAttIcon(a.kind),15)+'</span>');
-    return '<div class="med-att">'+preview+
-      '<span class="med-att-n">'+esc(a.name||'Attachment')+'</span><span class="caption info num">'+medSize(a.size||0)+'</span>'+
-      '<button class="btn quiet sm" style="color:var(--pink)" onclick="medDropAtt('+i+')" aria-label="Remove attachment">✕</button></div>';
-  }).join('')+'</div>';
-}
-function medAttRefresh(){
-  var slot=document.getElementById('med-att-list');if(slot)slot.innerHTML=medAttListHTML();
-  var note=document.getElementById('med-att-note');if(note)note.textContent=MED.att.length?(MED.att.length+' attached'):'';
-}
-function medDropAtt(i){MED.att.splice(i,1);medAttRefresh();}
-function medVoiceToggle(){
-  LifeVoiceRecorder.toggle('medical-record','med-vbtn','med-vstatus',function(url,dur,mime){
-    if(MED.att.length>=12){shToast('This record already has 12 attachments.');return;}
-    MED.att.push({name:'Voice note · '+dur+'s',mime:mime||'audio/webm',size:Math.round((url.length||0)*.75),url:url,kind:'voice',duration:dur});
-    medAttRefresh();
-  },120);
-}
-function medAddMed(){
-  MED.meds.push({mid:'mm'+Date.now()+Math.floor(Math.random()*9999),
-    name:'',dose:'',freq:'Once a day',start:todayKey(),end:'',notes:'',
-    remind:false,at:''});
-  renderTab('health');
-}
-/* the reminder for one medicine, and one medicine only \u00b7 the others are
-   untouched because each row edits its own entry in MED.meds */
-function medRemindToggle(i){
-  medCollectMeds();
-  var x=MED.meds[i]; if(!x)return;
-  x.remind=!x.remind;
-  if(x.remind)medAskPerm();      /* asked here, on a deliberate action, once */
-  buzz(4);renderTab('health');
-}
-function medDropMed(i){MED.meds.splice(i,1);renderTab('health');}
-function medCollectMeds(){
-  for(var i=0;i<MED.meds.length;i++){
-    MED.meds[i].name=$v('med-mn-'+i).trim()||MED.meds[i].name;
-    MED.meds[i].dose=$v('med-md-'+i).trim();
-    var f=document.getElementById('med-mf-'+i);
-    MED.meds[i].freq=f?f.value:MED.meds[i].freq;
-    MED.meds[i].start=$v('med-ms-'+i)||MED.meds[i].start;
-    MED.meds[i].end=$v('med-me-'+i);
-    MED.meds[i].notes=$v('med-mnote-'+i).trim();
-    var t=document.getElementById('med-mat-'+i);
-    if(t)MED.meds[i].at=t.value||'';
-    if(!MED.meds[i].mid)MED.meds[i].mid='mm'+Date.now()+i+Math.floor(Math.random()*999);
-  }
-}
-function medSave(){
-  medCollectMeds();
-  var typeBtn=document.querySelector('#med-types .on');
-  var type=typeBtn?typeBtn.getAttribute('data-medtype'):'Doctor visit';
-  var title=$v('med-title').trim();
-  var d=$v('med-date')||todayKey();
-  var rec={id:(MED.edit&&MED.edit!=='new')?MED.edit:('md'+Date.now()+Math.floor(Math.random()*99)),
-    schema:2,
-    title:title||type,
-    d:d,type:type,
-    hospital:$v('med-hospital').trim(),
-    doctor:$v('med-doctor').trim(),
-    diagnosis:$v('med-diagnosis').trim(),
-    notes:$v('med-notes').trim(),
-    attachments:MED.att.slice(),
-    meds:MED.meds.filter(function(x){return x.name;}).map(medNormMed),
-    followUp:$v('med-followup'),
-    followUpTime:$v('med-fu-time'),
-    followUpLead:(document.getElementById('med-fu-lead')||{}).value||'1d',
-    created:Date.now()};
-  var a=medAll(),found=false;
-  for(var i=0;i<a.length;i++)if(a[i].id===rec.id){a[i]=rec;found=true;break;}
-  if(!found)a.push(rec);
-  if(!medSetAll(a))return;
-  buzz(8);
-  /* every reminder this record owns is rewritten from what was just saved \u00b7
-     a medicine switched off, a medicine removed, an appointment moved or
-     cancelled all resolve here, because the old set is replaced rather than
-     added to. Nothing is ever left behind pointing at something gone. */
-  medSyncReminders(rec);
-  try{if(typeof medCloudSync==='function')medCloudSync(rec);}catch(e){}   /* private cloud copy */
-  var lit=(rec.meds||[]).filter(function(x){return x.remind&&x.at;}).length;
-  var vis=medVisitAt(rec)?1:0;
-  if(lit||vis){
-    shToast('Record saved \u00b7 '+(lit?lit+' medicine reminder'+(lit===1?'':'s'):'')+
-      (lit&&vis?' and a':'')+(vis?' visit reminder':'')+' set.');
-  }else shToast('Record saved to your medical timeline.');
-  MED.edit='';MED.att=[];MED.meds=[];protUI.edit='';MED.open=rec.id;
-  renderTab('health');
-}
-/* medication schedules become repeating reminders */
-function medRemindMed(id,i){
-  var m=medById(id);if(!m||!m.meds[i])return;
-  var x=m.meds[i];
-  var rep={'Once a day':'daily','Twice a day':'daily','Three times a day':'daily','Weekly':'weekly','Monthly':'monthly','As needed':'once'}[x.freq]||'daily';
-  rmSheet(x.name+(x.dose?' · '+x.dose:''),'Time for your medicine. '+(x.freq||''));
-  setTimeout(function(){
-    var r=document.querySelector('[data-rmrep="'+rep+'"]');
-    if(r&&typeof rmPickRep==='function')rmPickRep(r);
-  },60);
-}
-function medRemind(id,kind,repeat){
-  var m=medById(id);
-  var title=kind+(m?' · '+m.title:'');
-  rmSheet(title,(m&&m.doctor?'With '+m.doctor:'')+(m&&m.hospital?' at '+m.hospital:'')||'A gentle health reminder.');
-  setTimeout(function(){
-    var r=document.querySelector('[data-rmrep="'+(repeat||'once')+'"]');
-    if(r&&typeof rmPickRep==='function')rmPickRep(r);
-  },60);
-}
-function medAttIcon(k){return k==='image'?'sun':k==='pdf'?'book':k==='voice'?'wind':k==='video'?'life':'cal';}
-function medSize(b){return b>=1048576?(b/1048576).toFixed(1)+' MB':Math.max(1,Math.round(b/1024))+' KB';}
-/* ── the section ── */
-function medTimelineHTML(){
-  var raw=medAll().slice().sort(function(x,y){return (x.d||'')<(y.d||'')?1:-1;});
-  var list=raw.filter(function(m){return medMatch(m,protUI.medQ);});
-  /* the entry \u00b7 the whole row is the tap target, and it opens the very
-     timeline below it. There is no separate medical screen in this app, so
-     this opens in place rather than inventing a second route. It starts open,
-     because nothing that is visible today should end up hidden behind a tap. */
-  var _open=(protUI.medOpen!==false)||protUI.edit==='med';
-  var _next=null;
-  raw.forEach(function(r){var t=(typeof medVisitAt==='function')?medVisitAt(r):0;
-    if(t&&(!_next||t<_next))_next=t;});
-  var _sub=raw.length
-    ? raw.length+' record'+(raw.length===1?'':'s')+
-      (_next?' \u00b7 next visit in '+Math.max(0,Math.round((_next-Date.now())/MS))+' days':'')
-    : 'Records, medicines and doctor visits';
-  var h='<div class="card med-tl'+(_open?' open':'')+'">'+
-  '<button class="med-entry" onclick="medToggleTimeline()" aria-expanded="'+_open+'" aria-label="Medical timeline">'+
-    '<span class="med-entry-ic">'+icon('pulse',17)+'</span>'+
-    '<span class="med-entry-t"><span class="med-entry-n">Medical timeline</span>'+
-    '<span class="med-entry-s">'+esc(_sub)+'</span></span>'+
-    '<span class="med-entry-ch" aria-hidden="true">\u203a</span></button>'+
-  '<div class="med-tl-body">'+
-  '<div style="display:flex;justify-content:flex-end;margin-bottom:.6rem">'+
-  '<button class="btn quiet sm" onclick="'+(protUI.edit==='med'?'medCancel()':'medNew()')+'">'+(protUI.edit==='med'?'Close':'+ Record')+'</button></div>';
-  if(protUI.edit==='med'){
-    var e=MED.edit&&MED.edit!=='new'?medById(MED.edit):null;
-    h+='<div class="fu" style="margin-bottom:.9rem">'+
-    '<div class="caption info" style="margin-bottom:.25rem">What happened</div>'+
-    '<input id="med-title" value="'+(e?esc(e.title):'')+'" placeholder="Annual blood work" style="background:var(--elev2)"/>'+
-    '<div class="caption info" style="margin:.8rem 0 .35rem">Kind</div>'+
-    '<div class="mem-chips" id="med-types">'+
-    MED_TYPES.map(function(t,i){return '<button class="pill'+((e?e.type===t:i===0)?' on':'')+'" data-medtype="'+t+'" style="white-space:nowrap;flex-shrink:0" onclick="medPickType(this)">'+t+'</button>';}).join('')+'</div>'+
-    '<div class="glog-grid" style="margin-top:.8rem">'+
-    '<div><div class="caption info" style="margin-bottom:.25rem">Date</div><input type="date" id="med-date" max="'+todayKey()+'" value="'+(e?e.d:todayKey())+'" style="background:var(--elev2)"/></div>'+
-    '<div><div class="caption info" style="margin-bottom:.25rem">Next visit</div><input type="date" id="med-followup" value="'+(e?e.followUp:'')+'" style="background:var(--elev2)"/></div></div>'+
-    /* the appointment itself \u00b7 one date, one time, one choice of how early */
-    '<div class="glog-grid" style="margin-top:.5rem">'+
-      '<div><div class="caption info" style="margin-bottom:.25rem">Visit time</div>'+
-      '<input type="time" id="med-fu-time" value="'+esc((e&&e.followUpTime)||'')+'" style="background:var(--elev2)"/></div>'+
-      '<div><div class="caption info" style="margin-bottom:.25rem">Remind me</div>'+
-      '<select id="med-fu-lead" style="width:100%;background:var(--elev2);color:var(--label);border:1px solid var(--elev3);border-radius:12px;padding:.6rem .8rem;font-size:.85rem">'+
-      MED_LEAD.map(function(l){return '<option value="'+l[0]+'"'+(((e&&e.followUpLead)||'1d')===l[0]?' selected':'')+'>'+l[1]+'</option>';}).join('')+
-      '</select></div></div>'+
-    '<div class="caption info" style="margin-top:.45rem;line-height:1.55">Reminders reach you while My Last Dot is open, and as notifications if you allow them. They cannot wake a closed browser \u2014 that arrives with the Android app.</div>'+
-    '<div class="glog-grid" style="margin-top:.6rem">'+
-    '<div><div class="caption info" style="margin-bottom:.25rem">Hospital</div><input id="med-hospital" value="'+(e?esc(e.hospital):'')+'" style="background:var(--elev2)"/></div>'+
-    '<div><div class="caption info" style="margin-bottom:.25rem">Doctor</div><input id="med-doctor" value="'+(e?esc(e.doctor):'')+'" style="background:var(--elev2)"/></div></div>'+
-    '<div class="caption info" style="margin:.8rem 0 .25rem">Diagnosis</div>'+
-    '<input id="med-diagnosis" value="'+(e?esc(e.diagnosis):'')+'" placeholder="What was found" style="background:var(--elev2)"/>'+
-    '<div class="caption info" style="margin:.8rem 0 .25rem">Notes</div>'+
-    '<textarea id="med-notes" rows="2" style="resize:none;background:var(--elev2)" placeholder="Anything worth remembering…">'+(e?esc(e.notes):'')+'</textarea>'+
-    /* medications */
-    '<div class="caption info" style="margin:.9rem 0 .35rem">Medications</div>';
-    MED.meds.forEach(function(x,i){
-      h+='<div class="med-medrow">'+
-      '<div class="glog-grid"><input id="med-mn-'+i+'" value="'+esc(x.name)+'" placeholder="Medicine" style="background:var(--elev1)"/>'+
-      '<input id="med-md-'+i+'" value="'+esc(x.dose)+'" placeholder="Dosage" style="background:var(--elev1)"/></div>'+
-      '<select id="med-mf-'+i+'" style="width:100%;margin-top:.45rem;background:var(--elev1);color:var(--label);border:1px solid var(--elev3);border-radius:12px;padding:.6rem .8rem;font-size:.85rem">'+
-      MED_FREQ.map(function(f){return '<option'+(x.freq===f?' selected':'')+'>'+f+'</option>';}).join('')+'</select>'+
-      '<div class="glog-grid" style="margin-top:.45rem">'+
-      '<div><div class="caption info" style="margin-bottom:.2rem">From</div><input type="date" id="med-ms-'+i+'" value="'+(x.start||'')+'" style="background:var(--elev1)"/></div>'+
-      '<div><div class="caption info" style="margin-bottom:.2rem">Until</div><input type="date" id="med-me-'+i+'" value="'+(x.end||'')+'" style="background:var(--elev1)"/></div></div>'+
-      '<input id="med-mnote-'+i+'" value="'+esc(x.notes||'')+'" placeholder="Notes" style="margin-top:.45rem;background:var(--elev1)"/>'+
-      /* this medicine's own reminder \u00b7 its own toggle, its own time, stored on
-         its own entry. Nothing here reads or writes any other medicine. */
-      '<div class="med-rem'+(x.remind?' on':'')+'">'+
-        '<button class="med-rem-b'+(x.remind?' on':'')+'" onclick="medRemindToggle('+i+')" '+
-          'aria-pressed="'+(!!x.remind)+'" aria-label="Daily reminder for this medicine">'+
-          icon('clock',14)+'<span>Reminder</span></button>'+
-        (x.remind
-          ? '<input type="time" id="med-mat-'+i+'" value="'+esc(x.at||'')+'" aria-label="Reminder time" />'+
-            '<span class="caption info med-rem-n">'+(x.at?'Daily':'Pick a time')+'</span>'
-          : '<span class="caption info med-rem-n">Off</span>')+
-      '</div>'+
-      '<button class="btn quiet sm" style="color:var(--pink);margin-top:.35rem" onclick="medDropMed('+i+')">Remove medicine</button></div>';
-    });
-    h+='<button class="btn quiet sm" onclick="medAddMed()">+ Add a medicine</button>'+
-    /* attachments */
-    '<div class="caption info" style="margin:.9rem 0 .35rem">Attachments</div>'+
-    '<div style="display:flex;gap:.6rem;align-items:center;flex-wrap:wrap">'+
-    '<button class="btn ghost sm" style="background:var(--elev2)" onclick="AppCamera.openToInput(\'med-cam\',\'environment\',\'Camera / Scan\')" data-media-kind="camera">Camera / Scan</button>'+
-    '<button class="btn ghost sm" style="background:var(--elev2)" onclick="document.getElementById(\'med-files\').click()" data-media-kind="gallery">Gallery / file</button>'+
-    '<button class="btn ghost sm" style="background:var(--elev2)" id="med-vbtn" onclick="medVoiceToggle()" data-media-kind="voice">Record voice</button>'+
-    '<span class="caption info" id="med-vstatus"></span>'+
-    '<span class="caption info" id="med-att-note">'+(MED.att.length?MED.att.length+' attached':'')+'</span>'+
-    '<input type="file" id="med-files" multiple accept="image/*,application/pdf,audio/*,video/*" style="display:none" onchange="medAttach(this)"/>'+
-    '<input type="file" id="med-cam" accept="image/*" capture="environment" style="display:none" onchange="medAttach(this)"/></div>'+
-    '<div id="med-att-list">'+medAttListHTML()+'</div>';
-    h+='<div class="caption info" style="margin-top:.5rem">Reports, prescriptions and scans stay on this device. Large files are recorded by name until cloud storage arrives.</div>'+
-    '<div style="display:flex;gap:.5rem;margin-top:1rem;flex-wrap:wrap">'+
-    '<button class="btn sm" onclick="medSave()">Save record</button>'+
-    '<button class="btn ghost sm" style="background:var(--elev2)" onclick="medCancel()">Cancel</button></div></div>';
-  }
-  if(raw.length)h+='<input placeholder="Search doctor, hospital, medicine, year…" value="'+esc(protUI.medQ)+'" oninput="protUI.medQ=this.value.toLowerCase()" onchange="renderTab(\'health\')" style="margin-bottom:.8rem;padding:.6rem .9rem;font-size:.85rem"/>';
-  if(!raw.length)h+='<p class="caption info">No records yet. A yearly checkup is a gift to your future dots.</p>';
-  else if(!list.length)h+='<p class="caption info">Nothing matches — every record is still safe.</p>';
-  else{
-    var lastYear='';
-    list.slice(0,40).forEach(function(raw2){
-      var m=medNorm(raw2);
-      var yr=(m.d||'').slice(0,4);
-      if(yr!==lastYear){lastYear=yr;h+='<div class="med-year"><span class="eyebrow num">'+yr+'</span></div>';}
-      var open=MED.open===m.id;
-      var age=medAgeAt(m.d);
-      h+='<div class="tl-item med-item'+(open?' open':'')+'" onclick="medOpen(\''+m.id+'\')" role="button">'+
-      '<div class="med-ic">'+icon(MED_ICON[m.type]||'cal',12)+'</div>'+
-      '<div style="flex:1;min-width:0">'+
-      '<div class="footnote" style="color:var(--label)">'+esc(m.title)+'</div>'+
-      '<div class="caption info num">'+new Date(m.d+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric',year:'numeric'})+
-      (age?' · age '+age:'')+' · '+esc(m.type)+
-      ((m.attachments&&m.attachments.length)?' · '+m.attachments.length+' file'+(m.attachments.length===1?'':'s'):'')+'</div></div>'+
-      '<span class="med-chev">'+(open?'⌄':'›')+'</span></div>';
-      if(open){
-        h+='<div class="med-detail" onclick="event.stopPropagation()">';
-        if(m.hospital||m.doctor)h+='<div class="caption info" style="margin-bottom:.4rem">'+(m.doctor?esc(m.doctor):'')+(m.doctor&&m.hospital?' · ':'')+(m.hospital?esc(m.hospital):'')+'</div>';
-        if(m.diagnosis)h+='<div class="footnote" style="color:var(--label);margin-bottom:.4rem">'+esc(m.diagnosis)+'</div>';
-        if(m.notes)h+='<div class="footnote" style="font-family:var(--serif);font-style:italic;line-height:1.7;margin-bottom:.5rem">"'+esc(m.notes)+'"</div>';
-        if(m.followUp){
-          var vAt=medVisitAt(m);
-          h+='<div class="med-visit'+(vAt?' live':'')+'">'+
-            '<span class="med-visit-ic">'+icon('cal',14)+'</span>'+
-            '<div style="flex:1;min-width:0">'+
-              '<div class="eyebrow" style="margin:0 0 .15rem">Next visit</div>'+
-              '<div class="footnote" style="color:var(--label)">'+esc(medVisitLine(m))+'</div>'+
-              '<div class="caption info">'+(vAt
-                ? 'Reminder \u00b7 '+esc(medLeadLabel(m.followUpLead))
-                : 'This date has passed \u00b7 kept in the record')+'</div>'+
-            '</div></div>';
-        }
-        if(m.meds.length){
-          h+='<div class="eyebrow" style="margin:.6rem 0 .4rem">Medications</div>';
-          m.meds.forEach(function(x,i){
-            h+='<div class="med-pill"><div style="flex:1;min-width:0"><div class="footnote" style="color:var(--label)">'+esc(x.name)+(x.dose?' · '+esc(x.dose):'')+'</div>'+
-            '<div class="caption info">'+esc(x.freq||'')+(x.start?' · from '+new Date(x.start+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}):'')+(x.end?' until '+new Date(x.end+'T12:00:00').toLocaleDateString('en-US',{month:'short',day:'numeric'}):'')+'</div>'+
-            /* what this one medicine is set to, in its own words */
-            (x.remind&&x.at?'<div class="med-rem-live">'+icon('clock',11)+'<span>Daily \u00b7 '+esc(medTimeLabel(x.at))+'</span></div>':'')+
-            '</div>'+
-            '<button class="btn quiet sm" onclick="medRemindMed(\''+m.id+'\','+i+')">Remind</button></div>';
-          });
-        }
-        if(m.attachments.length){
-          h+='<div class="eyebrow" style="margin:.7rem 0 .4rem">Attachments</div><div class="med-atts">'+
-          m.attachments.map(function(a){
-            var inner=(a.kind==='image'&&a.url?'<img src="'+a.url+'" alt="" loading="lazy"/>':'<span class="med-att-ic">'+icon(medAttIcon(a.kind),15)+'</span>')+
-              '<span class="med-att-n">'+esc(a.name)+'</span><span class="caption info num">'+medSize(a.size)+'</span>';
-            return a.url?'<a class="med-att" href="'+a.url+'" download="'+esc(a.name)+'" onclick="event.stopPropagation()">'+inner+'</a>'
-                        :'<div class="med-att">'+inner+'<span class="caption info">on file</span></div>';
-          }).join('')+'</div>';
-        }
-        h+='<div class="eyebrow" style="margin:.8rem 0 .4rem">Remind me about</div>'+
-        '<div style="display:flex;gap:.4rem;flex-wrap:wrap">'+
-        MED_REMIND.map(function(r){return '<button class="pill" onclick="medRemind(\''+m.id+'\',\''+r[0]+'\',\''+r[1]+'\')">'+r[0]+'</button>';}).join('')+'</div>'+
-        '<div style="display:flex;gap:.5rem;margin-top:.9rem;flex-wrap:wrap">'+
-        '<button class="btn ghost sm" style="background:var(--elev2)" onclick="medEditExisting(\''+m.id+'\')">Edit</button>'+
-        '<button class="btn quiet sm" style="color:var(--pink);margin-left:auto" onclick="medDelete(\''+m.id+'\')">Delete</button></div></div>';
-      }
-    });
-    h+='<div class="caption info" style="margin-top:.9rem;line-height:1.6">'+raw.length+' record'+(raw.length===1?'':'s')+' · private to this device, never uploaded.</div>';
-  }
-  return h+'</div></div>';
-}
-/* one handler, one destination · it opens and closes the timeline in place and
-   writes nothing. Adding a record forces it open so the editor is never hidden. */
-function medToggleTimeline(){
-  protUI.medOpen=(protUI.medOpen===false);
-  buzz(4);
-  renderTab('health');
-}
 
-function medAdd(){
-  /* preserved: the original quick-add path, still valid */
-  var t=$v('med-type')||'Report';
-  var d=$v('med-date')||todayKey();
-  var n=$v('med-note').trim();
-  var title=$v('med-title').trim();
-  if(!n&&!title&&!t)return;
-  var a=medAll();
-  a.push({id:'md'+Date.now(),d:d,type:t,title:title||t,note:n,notes:n,schema:1});
-  if(!medSetAll(a))return;
-  protUI.edit='';renderTab('health');
-}
-function medDelete(id){
-  askConfirm('Remove this record?','It will leave your medical timeline.','Remove',function(){
-    store.set('medlog',medAll().filter(function(m){return m.id!==id;}));
-    medDropReminders(id);            /* no reminder outlives its record */
-    try{if(typeof TLDData!=='undefined')TLDData.syncDelete('medicalRecords',id);}catch(e){}
-    buzz(6);renderTab('health');
-  },true);
-}
-function medSearch(v){protUI.medQ=v.toLowerCase();renderTab('health');}
-function protShow(k){protUI.edit=protUI.edit===k?'':k;renderTab('health');}
-function healthyDay(key){
-  /* one day, one record — rituals and Health habits counted together */
-  var h=store.get('habits_'+key,null)||{},p=store.get('phabits_'+key,null)||{};
-  var n=0;
-  Object.keys(h).forEach(function(k){if(h[k])n++;});
-  Object.keys(p).forEach(function(k){if(!SHARED_HABIT[k]&&p[k])n++;});
-  return n>=4;
-}
-function healthyStreak(){
-  var s=0,i=0;
-  if(!healthyDay(dayKeyOffset(0))&&healthyDay(dayKeyOffset(1)))i=1;
-  while(s<400&&healthyDay(dayKeyOffset(i+s)))s++;
-  return s;
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 function protRingsData(){
   var sh=shieldGet();
   return [
@@ -13584,16 +13630,16 @@ function protScore(){
   var r=protRingsData(),t=0;r.forEach(function(x){t+=x.v;});
   return Math.round(t/r.length*100);
 }
-function protAch(){
-  var hs=healthyStreak(),sh=shieldGet();
-  var checkup=medAll().length>0;
-  return [
-   ['Silver Ring · 7 healthy days',hs>=7,'rings'],['Golden Ring · 30 days',hs>=30,'rings'],
-   ['Diamond Ring · 100 days',hs>=100,'rings'],['Celestial Halo · 365 days',hs>=365,'sun'],
-   ['Guardian · insurance complete',sh.hIns&&sh.tIns,'aid'],
-   ['Protector · emergency fund',!!sh.fund,'vault'],
-   ['Life Keeper · checkup recorded',checkup,'pulse']];
-}
+
+
+
+
+
+
+
+
+
+
 function protHeroSVG(){
   var R=protRingsData(),size=228,c=size/2;
   var out='<svg width="'+size+'" height="'+size+'" viewBox="0 0 '+size+' '+size+'" aria-hidden="true">';
@@ -13679,9 +13725,9 @@ function treeSVG(){
 }
 function shieldSVG(){
   var sh=shieldGet();
-  var keys=['hIns','tIns','aIns','vIns','homeIns','fund','nominee','medcard'];
-  var done=keys.filter(function(k){return sh[k];}).length+(sh.blood?1:0);
-  var total=9,str=done/total;
+  var keys=['hIns','tIns','aIns','vIns','homeIns','fund','nominee','checkIn','meetingPlace','handover'];
+  var done=keys.filter(function(k){return sh[k];}).length;
+  var total=keys.length,str=done/total;
   /* one clean silhouette · no cracks, no broken lines. Incompleteness is a
      quiet, honest gap: the inner lavender ring draws only the completed
      fraction of its own outline. At full strength the ring closes, the glow
@@ -13929,90 +13975,90 @@ function renderHealth(c){
   mountProtectionCircle(c.querySelector('#health-protection'));
 }
 
-/* ═══ THE BODY PROFILE EDITOR · the same groups onboarding uses ═══
-   Rendered inside the Body card. Every control writes into U.health with
-   the expanded schema and re-renders Health in place (scroll preserved by
-   renderTab's same-tab path). Nothing here can touch the canonical journey. */
-function vitSet(k,v){
-  U.health=U.health||{};
-  U.health[k]=v;
-  store.set('user',U);
-  renderTab('health');
-  profPushSoon();                              /* the baseline is life data */
-}
-function vitSetNum(k,el){
-  var v=String(el.value||'').trim();
-  U.health=U.health||{};
-  U.health[k]=v===''?'':(isFinite(parseFloat(v))?parseFloat(v):'');
-  store.set('user',U);
-  profPushSoon();                              /* debounced · typing never floods */
-}
-function vitCond(c){
-  var n=normalizeHealth(U.health);
-  var a=n.conds.slice();
-  if(c==='none')a=a.indexOf('none')>=0?[]:['none'];
-  else{
-    var i=a.indexOf(c);
-    if(i>=0)a.splice(i,1);else{a.push(c);var z=a.indexOf('none');if(z>=0)a.splice(z,1);}
-  }
-  U.health=U.health||{};U.health.conds=a;store.set('user',U);renderTab('health');
-  profPushSoon();
-}
-function vitPills(k,cur,opts){
-  return '<div class="vit-pills">'+opts.map(function(o){
-    return '<button class="pill'+(cur===o[0]?' on':'')+'" onclick="vitSet(\''+k+'\',\''+o[0]+'\')" aria-pressed="'+(cur===o[0])+'">'+o[1]+'</button>';}).join('')+'</div>';
-}
-function vitEditorHTML(n){
-  var EXQ=[0,30,60,90,120,150,180,240,300];
-  var h='<div class="fu vit-editor">';
-  h+='<div class="vit-g"><div class="eyebrow vit-gh">1 · Lifestyle</div>'+
-    '<div class="vit-q">Smoking / tobacco</div>'+vitPills('smoke',n.smoke,[['never','Never'],['former','Former'],['occasional','Occasionally'],['daily','Daily'],['vape','Vaping or tobacco']])+
-    '<div class="vit-q">Alcohol</div>'+vitPills('alcohol',n.alcohol,[['never','Never'],['occasional','Occasionally'],['weekly','Weekly'],['frequent','Frequent']])+
-    '<div class="vit-q">Food quality</div>'+vitPills('food',n.food,[['poor','Poor'],['balanced','Balanced'],['whole','Mostly whole foods']])+'</div>';
-  h+='<div class="vit-g"><div class="eyebrow vit-gh">2 · Movement</div>'+
-    '<div class="vit-q">Exercise minutes per week</div><div class="vit-pills">'+
-    EXQ.map(function(m){var lab=m===300?'300+':String(m);
-      return '<button class="pill'+(n.exmin===m?' on':'')+'" onclick="vitSet(\'exmin\','+m+')" aria-pressed="'+(n.exmin===m)+'">'+lab+'</button>';}).join('')+'</div>'+
-    '<input type="number" inputmode="numeric" placeholder="Or type exact minutes" value="'+(n.exmin!==null&&EXQ.indexOf(n.exmin)<0?n.exmin:'')+'" onchange="vitSet(\'exmin\',Math.max(0,Math.min(2000,+this.value||0)))" style="background:var(--elev2);margin-top:.45rem"/>'+
-    '<div class="vit-q">Strength exercise · days per week</div><div class="vit-pills">'+
-    [0,1,2,3,4,5,6,7].map(function(d){return '<button class="pill'+(n.strength===d?' on':'')+'" onclick="vitSet(\'strength\','+d+')" aria-pressed="'+(n.strength===d)+'">'+d+'</button>';}).join('')+'</div>'+
-    '<div class="vit-q">Daily sitting time</div>'+vitPills('sit',n.sit,[['<4','<4 hrs'],['4-6','4–6 hrs'],['6-8','6–8 hrs'],['8-10','8–10 hrs'],['10+','10+ hrs']])+'</div>';
-  h+='<div class="vit-g"><div class="eyebrow vit-gh">3 · Sleep &amp; Recovery</div>'+
-    '<div class="vit-q">Average sleep</div>'+vitPills('sleepHrs',n.sleepHrs,[['<6','<6 hrs'],['6-7','6–7 hrs'],['7-9','7–9 hrs'],['>9','>9 hrs']])+
-    '<div class="vit-q">Sleep quality</div>'+vitPills('sleepQ',n.sleepQ,[['poor','Poor'],['fair','Fair'],['good','Good'],['verygood','Very good']])+
-    '<div class="vit-q">Stress level</div>'+vitPills('stress',n.stress,[['low','Low'],['moderate','Moderate'],['high','High']])+'</div>';
-  h+='<div class="vit-g"><div class="eyebrow vit-gh">4 · Body Measurements <span class="vit-opt">Optional</span></div>'+
-    '<div class="glog-grid">'+
-    '<div><div class="caption info" style="margin-bottom:.25rem">Height — cm</div><input type="number" inputmode="numeric" value="'+esc(String(n.heightCm||''))+'" onchange="vitSetNum(\'heightCm\',this)" style="background:var(--elev2)"/></div>'+
-    '<div><div class="caption info" style="margin-bottom:.25rem">Weight — kg</div><input type="number" inputmode="numeric" value="'+esc(String(n.weightKg||''))+'" onchange="vitSetNum(\'weightKg\',this)" style="background:var(--elev2)"/></div>'+
-    '<div><div class="caption info" style="margin-bottom:.25rem">Waist — cm</div><input type="number" inputmode="numeric" value="'+esc(String(n.waistCm||''))+'" onchange="vitSetNum(\'waistCm\',this)" style="background:var(--elev2)"/></div></div></div>';
-  h+='<div class="vit-g"><div class="eyebrow vit-gh">5 · Heart &amp; Circulation</div>'+
-    '<div class="vit-q">Resting heart rate</div>'+
-    '<div style="display:flex;gap:.5rem;align-items:center">'+
-    '<input type="number" inputmode="numeric" placeholder="bpm" value="'+esc(String(n.rhr||''))+'" onchange="vitSetNum(\'rhr\',this);renderTab(\'health\')" style="background:var(--elev2);max-width:130px"/>'+
-    '<button class="pill'+(n.rhr===''?' on':'')+'" onclick="vitSet(\'rhr\',\'\')">Don\u2019t know</button></div>'+
-    '<div class="vit-q">Blood pressure</div>'+
-    '<div class="vit-pills">'+
-    '<button class="pill'+(n.bpKnown===true?' on':'')+'" onclick="vitSet(\'bpKnown\',true)">I know it</button>'+
-    '<button class="pill'+(n.bpKnown===false||n.bpKnown===null?' on':'')+'" onclick="vitSet(\'bpKnown\',false)">Don\u2019t know</button></div>'+
-    (n.bpKnown===true?'<div class="glog-grid" style="margin-top:.45rem">'+
-      '<div><div class="caption info" style="margin-bottom:.25rem">Systolic</div><input type="number" inputmode="numeric" placeholder="120" value="'+esc(String(n.bpSys||''))+'" onchange="vitSetNum(\'bpSys\',this)" style="background:var(--elev2)"/></div>'+
-      '<div><div class="caption info" style="margin-bottom:.25rem">Diastolic</div><input type="number" inputmode="numeric" placeholder="80" value="'+esc(String(n.bpDia||''))+'" onchange="vitSetNum(\'bpDia\',this)" style="background:var(--elev2)"/></div></div>'+
-      '<div class="caption info" style="margin-top:.3rem">e.g. 120 / 80 mmHg</div>':'')+'</div>';
-  h+='<div class="vit-g"><div class="eyebrow vit-gh">6 · Health History</div>'+
-    '<div class="vit-q">Existing conditions · select all that apply</div><div class="vit-pills">'+
-    [['diabetes','Diabetes'],['hypertension','Hypertension'],['high cholesterol','High cholesterol'],['none','None recorded']].map(function(cd){
-      var on=n.conds.indexOf(cd[0])>=0;
-      return '<button class="pill'+(on?' on':'')+'" onclick="vitCond(\''+cd[0]+'\')" aria-pressed="'+on+'">'+cd[1]+'</button>';}).join('')+'</div></div>';
-  h+='<div class="vit-g"><div class="eyebrow vit-gh">7 · Optional Medical Values <span class="vit-opt">Optional — skip freely</span></div>'+
-    '<div class="glog-grid">'+
-    '<div><div class="caption info" style="margin-bottom:.25rem">HbA1c %</div><input type="number" inputmode="decimal" step="0.1" value="'+esc(String(n.hba1c||''))+'" onchange="vitSetNum(\'hba1c\',this)" style="background:var(--elev2)"/></div>'+
-    '<div><div class="caption info" style="margin-bottom:.25rem">Blood sugar</div><input type="number" inputmode="numeric" value="'+esc(String(n.sugar||''))+'" onchange="vitSetNum(\'sugar\',this)" style="background:var(--elev2)"/></div>'+
-    '<div><div class="caption info" style="margin-bottom:.25rem">Cholesterol</div><input type="number" inputmode="numeric" value="'+esc(String(n.chol||''))+'" onchange="vitSetNum(\'chol\',this)" style="background:var(--elev2)"/></div></div>'+
-    '<div class="caption info" style="margin-top:.4rem">Missing values simply mean “not provided” — they never count against you.</div></div>';
-  h+='<button class="btn sm" style="margin-top:.4rem" onclick="protShow(\'vitality\')">Done</button></div>';
-  return h;
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
 /* ── GOALS · the living journey ──/* ── GOALS · the living journey ──
    "A goal is achieved one dot (day) at a time."
@@ -14022,11 +14068,11 @@ function vitEditorHTML(n){
                        reminders:null(future), schema:1}
    goals/{name}/dots: [{d, min, a1, a2, note, mood, photo, schema:1}]  */
 var GOAL={view:'list',name:'',flash:''};
-var GDRAFT={mood:null,photo:null};
+var GDRAFT={photo:null};
 var gtlOpen='';
 var GTYPES={
   book:{label:'Book',icon:'book',f1:'Pages',f2:'Words',first:'First Page',extra:['50 Pages',function(st){return st.suma1>=50;}]},
-  fit:{label:'Fitness',icon:'pulse',f1:'Calories',f2:'Exercises',first:'First Workout',extra:['10 Sessions',function(st){return st.n>=10;}]},
+
   biz:{label:'Business',icon:'chart',f1:'Tasks done',f2:'Revenue',first:'First Customer',extra:['10 Tasks',function(st){return st.suma1>=10;}]},
   study:{label:'Study',icon:'cap',f1:'Chapters',f2:'Practice tests',first:'First Session',extra:['10 Hours',function(st){return st.hours>=10;}]},
   custom:{label:'Custom',icon:'spark',f1:null,f2:null,first:'First Dot',extra:null}
@@ -14066,6 +14112,13 @@ function gmetaSet(n,m){
      one. An existing id is therefore inherited; only a genuinely new goal
      receives a new one. */
   var prev=a[n];
+  if(prev?.type==='fit'&&m&&m.type!=='fit'){
+    const all=gdotsAll();
+    if(Array.isArray(all[n])){
+      all[n]=all[n].map(log=>{const row=cleanGoalLog(log);delete row.a1;delete row.a2;return row;});
+      if(!store.set('gdots',all))return false;
+    }
+  }
   if(m&&!m.id&&prev&&prev.id)m.id=prev.id;
   if(m&&!m.id)m.id='g'+Date.now().toString(36)+Math.random().toString(36).slice(2,7);
   a[n]=m;
@@ -14101,6 +14154,7 @@ function goalRecordByName(name){
   var stableId=goalStableId(name);
   var metas=gmetaAll();
   var meta=metas[name]||{};
+  if(meta.type==='fit')return null;
   if(meta.id!==stableId){
     meta.id=stableId;
     metas[name]=meta;
@@ -14108,7 +14162,7 @@ function goalRecordByName(name){
   }
   var logs={};
   (typeof gdots==='function'?gdots(name):[]).forEach(function(d){
-    if(d&&d.d)logs[d.d]=d;                    /* dateKey identity · never duplicated */
+    if(d&&d.d)logs[d.d]=cleanGoalLog(d);                    /* dateKey identity · never duplicated */
   });
   var path=null;try{path=(lpAll()||{})[name]||null;}catch(e){}
   var done=null;try{done=(store.get('goalDone',{})||{})[name]||null;}catch(e){}
@@ -14390,7 +14444,7 @@ function goalOpenIdx(i){
   if(!all[i])return;
   navPush('goal:'+all[i]);          /* remember which row we came from */
   GOAL={view:'detail',name:all[i],flash:''};
-  GDRAFT={mood:null,photo:null};gtlOpen='';
+  GDRAFT={photo:null};gtlOpen='';
   renderTab('goals');scrollTabTop();
 }
 /* ═══════════════════════════════════════════════════════════════════════════
@@ -14533,10 +14587,10 @@ function goalPickType(btn){
   var cf=document.getElementById('gs-custom-fields');
   if(cf)cf.style.display=btn.getAttribute('data-gtype')==='custom'?'block':'none';
 }
-function goalMood(i){GDRAFT.mood=i;
-  var row=document.getElementById('glog-mood');
-  if(row)for(var k=0;k<row.children.length;k++)row.children[k].classList.toggle('on',k===i);
-}
+
+
+
+
 function goalPhoto(inp){
   var _n=document.getElementById('glog-photo-note');if(_n)_n.textContent='adding…';
   var f=inp.files&&inp.files[0];if(!f)return;
@@ -14554,7 +14608,7 @@ function goalLogDot(){
     a1:+($v('glog-a1'))||0,
     a2:+($v('glog-a2'))||0,
     note:$v('glog-note').trim(),
-    mood:GDRAFT.mood,photo:GDRAFT.photo};
+    photo:GDRAFT.photo};
   var arr=gdots(n).filter(function(x){return x.d!==dot.d;});
   arr.push(dot);
   if(!gdotsSet(n,arr))return;
@@ -14563,7 +14617,7 @@ function goalLogDot(){
   var after=Object.keys(gmeta(n).earned||{}).length;
   GOAL.flash=after>before?'✦ Milestone reached — today becomes part of this goal\u2019s story.':'Dot #'+st.n+' added to this journey.';
   if(after>before)dotCelebrate();else buzz(6);
-  GDRAFT={mood:null,photo:null};
+  GDRAFT={photo:null};
   renderTab('goals');
 }
 function gtlToggle(d){gtlOpen=gtlOpen===d?'':d;renderTab('goals');}
@@ -14914,8 +14968,8 @@ function mrTrend(t){
 }
 /* tapping a reading asks the Coach about it — the detail already exists */
 function mrOpen(id){
-  var q={health:'How is my health?',mind:'Reflect with me',goals:'How are my goals?',
-    habits:'Improve my health habits',memories:'Show me my memories',
+  var q={health:'Review my safeguards',mind:'Reflect with me',goals:'How are my goals?',
+    habits:'Review my rituals',memories:'Show me my memories',
     rel:'What is coming up?',growth:'My focus',time:'My focus'}[id]||'What patterns do you see';
   coachAsk(q);
 }/* voice: the device's own recognition when it exists, an honest word when it does not */
@@ -15018,7 +15072,7 @@ function cPlural(n,s,p){return n+' '+(n===1?s:(p||s+'s'));}
    comparison, a difference large enough to matter, and a plain-language claim
    that never exceeds what was measured. Nothing is invented.
    ═══════════════════════════════════════════════════════════════════════════ */
-var CP={MIN_SIDE:5,MIN_MOOD_DELTA:0.5,MIN_RATE_DELTA:0.22};
+var CP={MIN_SIDE:5,MIN_RATE_DELTA:0.22};
 
 /* ── one record per day, assembled from everything already stored ── */
 function cpDays(n){
@@ -15026,17 +15080,17 @@ function cpDays(n){
   for(var i=0;i<(n||90);i++){
     var k=dayKeyOffset(i);
     var h=store.get('habits_'+k,null);
-    var p=store.get('phabits_'+k,null);
-    var m=store.get('mood_'+k,null);
+
+
     var r=store.get('reflect_'+k,'');
-    if(!h&&!p&&m===null&&!r)continue;              /* a day with no record is not a data point */
-    h=h||{};p=p||{};
+    if(!h&&!r)continue;
+    h=h||{};
     var kept=0;Object.keys(h).forEach(function(x){if(h[x])kept++;});
-    var extra=0;Object.keys(p).forEach(function(x){if(p[x]&&['sleep','move','breathe','water','read'].indexOf(x)<0)extra++;});
+    var extra=0;
     out.push({d:k,dow:new Date(k+'T12:00:00').getDay(),
-      mood:(m===null?null:+m),
-      sleep:!!(h.sleep||p.sleep),move:!!(h.move||p.move||p.walk),
-      read:!!(h.read||p.read),breathe:!!(h.breathe||p.breathe),water:!!(h.water||p.water),
+      read:!!h.read,
+
+
       kept:kept,extra:extra,wrote:!!r,
       focus:0,focusHours:[],goalDots:0});
   }
@@ -15064,15 +15118,15 @@ function cpSplit(days,key,valueOf){
   return {nWith:a.length,nWithout:b.length,withMean:mean(a),withoutMean:mean(b)};
 }
 /* a finding is only returned when the record can carry it */
-function cpMoodFinding(days,key,phrase){
-  var s=cpSplit(days,key,function(d){return d.mood;});
-  if(s.nWith<CP.MIN_SIDE||s.nWithout<CP.MIN_SIDE)return null;
-  var delta=s.withMean-s.withoutMean;
-  if(Math.abs(delta)<CP.MIN_MOOD_DELTA)return null;
-  return {kind:'mood',key:key,delta:delta,n:s.nWith+s.nWithout,
-    text:'Your mood runs '+(delta>0?'higher':'lower')+' on days you '+phrase+'.',
-    detail:'Across '+(s.nWith+s.nWithout)+' recorded days — '+s.nWith+' with, '+s.nWithout+' without.'};
-}
+
+
+
+
+
+
+
+
+
 function cpRateFinding(days,key,otherKey,phrase){
   var s=cpSplit(days,key,function(d){return d[otherKey]?1:0;});
   if(s.nWith<CP.MIN_SIDE||s.nWithout<CP.MIN_SIDE)return null;
@@ -15118,14 +15172,14 @@ function cpFindings(){
   var days=cpDays(120);
   var out=[];
   if(days.length<10)return {days:days.length,findings:[],ready:false};
-  [cpMoodFinding(days,'sleep','protect your sleep'),
-   cpMoodFinding(days,'move','move your body'),
-   cpMoodFinding(days,'read','read'),
-   cpMoodFinding(days,'breathe','sit quietly for a while'),
-   cpMoodFinding(days,'water','drink enough water'),
-   cpRateFinding(days,'move','wrote','You write {pct}% more often on days you have moved.'),
-   cpRateFinding(days,'sleep','move','You move {pct}% more often after a night of real sleep.'),
-   cpRateFinding(days,'read','breathe','Reading and stillness tend to arrive together — {pct}% more often.'),
+  [
+
+
+
+
+
+
+
    cpBestHour(days),cpWeakDay(days)
   ].forEach(function(f){if(f)out.push(f);});
   out.sort(function(a,b){return Math.abs(b.delta||b.n/100)-Math.abs(a.delta||a.n/100);});
@@ -15140,9 +15194,9 @@ function cpMorning(){
   var p=cpFindings(),s=coachSnapshot();
   var lead=p.findings[0];
   var line;
-  if(lead&&lead.kind==='mood'&&lead.delta>0)
-    line='Your own record says today goes better when you '+lead.text.replace(/^Your mood runs higher on days you /,'').replace(/\.$/,'')+'. Perhaps begin there.';
-  else if(lead&&lead.kind==='hour')
+
+
+  if(lead&&lead.kind==='hour')
     line='You do your clearest work in the '+lead.text.split('the ')[1].replace('.','')+'. Protect a little of it today.';
   else if(s.goalData.length&&s.goalData[0].path.current)
     line='One step waits on '+s.goalData[0].name+': "'+s.goalData[0].path.current.title+'." Small is enough.';
@@ -15165,26 +15219,26 @@ function cpWeekly(){
   var s=coachSnapshot();
   var kept=week.reduce(function(a,d){return a+d.kept;},0);
   var keptPrev=prev.reduce(function(a,d){return a+d.kept;},0);
-  var moods=week.filter(function(d){return d.mood!==null;}).map(function(d){return d.mood;});
-  var moodAvg=moods.length?moods.reduce(function(a,b){return a+b;},0)/moods.length:null;
-  var moodsPrev=prev.filter(function(d){return d.mood!==null;}).map(function(d){return d.mood;});
-  var moodPrev=moodsPrev.length?moodsPrev.reduce(function(a,b){return a+b;},0)/moodsPrev.length:null;
+
+
+
+
   var focus=week.reduce(function(a,d){return a+d.focus;},0);
   var wrote=week.filter(function(d){return d.wrote;}).length;
-  var moved=week.filter(function(d){return d.move;}).length;
-  var slept=week.filter(function(d){return d.sleep;}).length;
-  var LAB=['heavy','low','steady','bright','radiant'];
+
+
+
   /* the biggest win is whatever the record ranks highest */
   var wins=[];
-  if(moved>=5)wins.push(['movement',moved+' of 7 days']);
-  if(slept>=5)wins.push(['sleep',slept+' of 7 nights']);
+
+
   if(wrote>=4)wins.push(['reflection',wrote+' days written']);
   if(focus>=120)wins.push(['focus',Math.round(focus)+' minutes']);
   if(s.chain>=3)wins.push(['your streak',s.chain+' days in a row']);
   wins.sort(function(a,b){return b[1].length-a[1].length;});
   var challenges=[];
-  if(moved<=2)challenges.push(['movement',moved+' of 7 days']);
-  if(slept<=2)challenges.push(['sleep',slept+' of 7 nights']);
+
+
   if(wrote===0)challenges.push(['reflection','nothing written']);
   if(focus===0&&s.goals.length)challenges.push(['focus','no sessions']);
   var p=cpFindings();
@@ -15193,10 +15247,10 @@ function cpWeekly(){
     challenge:challenges.length?challenges[0]:null,
     consistency:{kept:kept,prev:keptPrev,delta:kept-keptPrev,days:week.length},
     goals:s.goalData.map(function(g){return {name:g.name,pct:g.pct,done:g.path.done,total:g.path.total};}),
-    mood:{now:moodAvg===null?null:LAB[Math.round(moodAvg)],
-          prev:moodPrev===null?null:LAB[Math.round(moodPrev)],
-          delta:(moodAvg!==null&&moodPrev!==null)?moodAvg-moodPrev:null,n:moods.length},
-    health:{moved:moved,slept:slept,focus:Math.round(focus)},
+
+
+
+
     recommendation:cpRecommend(p,challenges,s)
   };
 }
@@ -15204,11 +15258,11 @@ function cpWeekly(){
 function cpRecommend(p,challenges,s){
   if(challenges.length&&p.findings.length){
     var c=challenges[0][0];
-    for(var i=0;i<p.findings.length;i++){
-      var f=p.findings[i];
-      if(f.kind==='mood'&&f.delta>0&&f.key===(c==='movement'?'move':c==='sleep'?'sleep':'read'))
-        return 'Return to '+c+' first. Your own weeks show it lifts everything else.';
-    }
+
+
+
+
+
     return 'One small return to '+c+' would change the shape of next week.';
   }
   if(p.findings.length)return p.findings[0].text+' Worth leaning on next week.';
@@ -15221,8 +15275,8 @@ function cpMonthly(){
   var days=cpDays(60),month=days.slice(0,30),prev=days.slice(30,60);
   var s=coachSnapshot(),p=cpFindings();
   var name=(U.name||'').split(' ')[0];
-  var moved=month.filter(function(d){return d.move;}).length;
-  var slept=month.filter(function(d){return d.sleep;}).length;
+
+
   var wrote=month.filter(function(d){return d.wrote;}).length;
   var keptNow=month.reduce(function(a,d){return a+d.kept;},0)/Math.max(1,month.length);
   var keptPrev=prev.length?prev.reduce(function(a,d){return a+d.kept;},0)/prev.length:null;
@@ -15230,14 +15284,14 @@ function cpMonthly(){
   s.goalData.forEach(function(g){walked+=g.path.done;total+=g.path.total;});
   /* what held, what slipped — both taken from the record */
   var held=[];
-  if(moved>=15)held.push('your body');
+
   if(wrote>=12)held.push('your words');
-  if(slept>=18)held.push('your rest');
+
   if(s.focusWeek>0||total>walked)held.push('the work you set yourself');
   var slipped=null;
-  if(slept<10)slipped='rest';
-  else if(moved<8)slipped='movement';
-  else if(wrote<5)slipped='reflection';
+
+
+  if(wrote<5)slipped='reflection';
   var L=[];
   L.push('Dear '+name+',');
   L.push(held.length
@@ -15382,29 +15436,29 @@ function mirror(){
   var n=Math.max(1,wk.length);
   var count=function(arr,k){return arr.filter(function(d){return d[k];}).length;};
 
-  /* ── HEALTH · body kept, and protected ── */
-  var moved=count(wk,'move'),slept=count(wk,'sleep'),watered=count(wk,'water');
-  var health=Math.round(((moved/n)*0.36+(slept/n)*0.36+(watered/n)*0.18+(s.protection/100)*0.10)*100);
-  var hMoved=count(prev,'move'),hSlept=count(prev,'sleep'),hWater=count(prev,'water');
-  var hs=[];
-  if(watered>hWater)hs.push('your hydration improved');else if(watered<hWater)hs.push('hydration slipped');
-  if(slept>hSlept)hs.push('rest improved');else if(slept<hSlept)hs.push('sleep declined');
-  if(moved>hMoved)hs.push('you moved more');else if(moved<hMoved)hs.push('movement eased off');
-  var healthLine=hs.length?(hs.slice(0,2).join(' but ')+'.'):
-    (moved+slept>=n?'Your body was well kept this week.':'A gentle week for the body.');
+  var wrote=count(wk,'wrote');
 
-  /* ── MIND · mood, stillness, and words ── */
-  var moods=wk.filter(function(d){return d.mood!==null;}).map(function(d){return d.mood;});
-  var moodAvg=moods.length?moods.reduce(function(a,b){return a+b;},0)/moods.length:null;
-  var wrote=count(wk,'wrote'),still=count(wk,'breathe');
-  var mind=moodAvg===null?null:Math.round(((moodAvg/4)*0.55+(wrote/n)*0.27+(still/n)*0.18)*100);
-  var pm=prev.filter(function(d){return d.mood!==null;}).map(function(d){return d.mood;});
-  var prevMood=pm.length?pm.reduce(function(a,b){return a+b;},0)/pm.length:null;
-  var LAB=['heavy','low','steady','bright','radiant'];
-  var mindLine=moodAvg===null?'No moods recorded — the mirror stays quiet here.'
-    :('Mostly '+LAB[Math.round(moodAvg)]+
-      (prevMood!==null?(moodAvg>prevMood+.3?', lighter than last week.':moodAvg<prevMood-.3?', heavier than last week.':', much like last week.'):'.')+
-      (wrote?' '+wrote+' day'+(wrote===1?'':'s')+' written.':''));
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 
   /* ── GOALS · milestones actually reached ── */
   var reached=0,totalM=0,walked=0;
@@ -15458,7 +15512,7 @@ function mirror(){
 
   var sections=[
 
-    {id:'mind',icon:'moon',name:'Mind',v:mind,line:mindLine},
+    {id:'mind',icon:'pen',name:'Writing',v:mrPct(wrote,n),line:wrote+' days written.'},
     {id:'goals',icon:'target',name:'Goals',v:goals,line:goalsLine},
     {id:'habits',icon:'drop',name:'Habits',v:habits,line:habitsLine},
     {id:'memories',icon:'life',name:'Memories',v:memories,line:memLine},
@@ -15484,7 +15538,7 @@ function mirror(){
   return {score:out10,band:mrBand(score),head:head,sections:sections,
     strength:top,opportunity:low,
     trend:days.slice(0,7).reverse().map(function(d){
-      return Math.round(((d.kept/5)*0.6+(d.mood!==null?d.mood/4:0.5)*0.4)*100);}),
+      return Math.round(d.kept*20);}),
     weekDays:wk,recorded:wk.length,reached:reached,kept:kept,keptPrev:keptPrev};
 }
 /* ── the summary · never more than 50 words ── */
@@ -15502,15 +15556,15 @@ function mrSummary(m){
 }
 /* ── the one focus · never a list ── */
 function mrFocus(m){
-  var p=cpFindings();
-  if(p.ready&&p.findings.length){
-    var f=p.findings[0];
-    if(f.kind==='mood'&&f.delta>0&&f.key==='sleep')return {title:'Protect Your Sleep',why:'Your own weeks show it lifts everything else.'};
-    if(f.kind==='mood'&&f.delta>0&&f.key==='move')return {title:'Keep Moving',why:'Your record ties it to how the day feels.'};
-  }
+
+
+
+
+
+
   var o=m.opportunity;
   if(!o)return {title:'Live One Dot Well',why:'That is the whole ask.'};
-  var map={health:['Care For Your Body','A little movement changes the rest.'],
+  var map={
     mind:['Make Room To Think','Ten quiet minutes is enough.'],
     goals:['Take One Step','One milestone is a week well spent.'],
     habits:['Keep One Ritual','Choose the easiest and hold it.'],
@@ -15530,14 +15584,14 @@ function mrFocus(m){
    Nothing is ever called a failure. Things wait; they are not abandoned.
    ═══════════════════════════════════════════════════════════════════════════ */
 var LJ_CATS=['Dreams','Goals','Travel','Career','Family','Relationships',
-             'Learning','Health','Finance','Adventure','Purpose','Legacy'];
+             'Learning','Finance','Adventure','Purpose','Legacy'];
 var LJ_KEY=[
   ['Travel',/travel|trip|japan|visit|world|tour|pilgrim|flight|abroad|country/i],
   ['Career',/career|job|business|startup|company|promotion|work|venture|shop/i],
   ['Family',/family|mother|father|amma|appa|parent|child|son|daughter|home for/i],
   ['Relationships',/marriage|wedding|partner|friend|relationship|love|reconnect/i],
   ['Learning',/learn|study|book|read|course|degree|skill|language|guitar|music|write/i],
-  ['Health',/health|fit|gym|weight|run|marathon|yoga|sleep|doctor|medical|body/i],
+
   ['Finance',/money|save|saving|invest|debt|fund|financial|income|wealth/i],
   ['Adventure',/adventure|climb|dive|trek|surf|skydive|explore|wild/i],
   ['Purpose',/purpose|charity|volunteer|help|give|serve|mentor|teach|community/i],
@@ -15679,10 +15733,10 @@ function ljSuggestions(){
   var home=(byCat.Family||[]).concat(byCat.Goals||[]).filter(function(x){return /home|house|flat|apartment/i.test(x.title)&&!x.finished;});
   if(fin.length&&home.length)
     out.push('You have been moving on "'+fin[0].title+'". That progress may bring "'+home[0].title+'" closer than it looks.');
-  /* health holding while something long-dormant waits */
-  var waiting=ljWaiting();
-  if(s.healthyStreak>=7&&waiting.length)
-    out.push('Your health has held for '+s.healthyStreak+' days. That steadiness is exactly what "'+waiting[0].title+'" has been waiting for.');
+
+
+
+
   /* travel memories and a travel dream */
   var travelMem=((typeof memAll==='function')?memAll():[]).filter(function(m){return /travel|trip/i.test(m.category||'');}).length;
   var travelDream=(byCat.Travel||[]).filter(function(x){return !x.finished;});
@@ -15725,22 +15779,22 @@ function coachSnapshot(){
   var wk=cWeekKeys(7),mo=cWeekKeys(30);
   var s={
     name:(U.name||'').split(' ')[0],dot:lived+1,lived:lived,remain:remain,
-    age:Math.floor(ageYrs(U.dob)),bodyAge:vitalityCalc(U.health,U.dob).vitalityAge,
-    hadj:hOffset(U.health),score:lifeScore(),horizon:U.horizon||'',
+    age:Math.floor(ageYrs(U.dob)),
+    score:lifeScore(),horizon:U.horizon||'',
     chain:chainCount(),bestChain:Math.max(store.get('bestChain',0),chainCount()),
     goals:(U.goals||[]).concat(extraGoals)
   };
-  /* rituals & health habits */
+  /* daily rituals */
   var h=hAll();s.habitsToday=0;Object.keys(h).forEach(function(k){if(h[k])s.habitsToday++;});
-  s.ritualsToday=0;['sleep','move','read','breathe','water'].forEach(function(k){if(h[k])s.ritualsToday++;});
-  s.exerciseWeek=0;s.moveDays=[];s.perfectWeek=0;
+  s.ritualsToday=s.habitsToday;
+  s.perfectWeek=0;
   wk.forEach(function(k){
-    var d=store.get('habits_'+k,null)||{},p=store.get('phabits_'+k,null)||{};
-    if(d.move||p.move||p.walk){s.exerciseWeek++;s.moveDays.push(k);}
+    var d=store.get('habits_'+k,null)||{};
+
     var n=0;Object.keys(d).forEach(function(x){if(d[x])n++;});
     if(n>=5)s.perfectWeek++;
   });
-  s.healthyStreak=(typeof healthyStreak==='function')?healthyStreak():0;
+
   /* goals, paths, focus */
   s.goalData=s.goals.map(function(g){
     var st=(typeof goalStats==='function')?goalStats(g):{n:0,pct:0,streak:0,forecast:null,mins:0};
@@ -15763,18 +15817,18 @@ function coachSnapshot(){
   s.wroteToday=!!store.get('reflect_'+todayKey(),'');
   s.reflMonth=0;mo.forEach(function(k){if(store.get('reflect_'+k,''))s.reflMonth++;});
   /* moods */
-  s.moodWeek=[];wk.forEach(function(k){var m=store.get('mood_'+k,null);if(m!==null)s.moodWeek.push(m);});
-  s.moodAvg=s.moodWeek.length?(s.moodWeek.reduce(function(a,b){return a+b;},0)/s.moodWeek.length):null;
+
+
   /* protection, medical */
   var sh=(typeof shieldGet==='function')?shieldGet():{};
   s.shield=sh;
   s.shieldGaps=[];
   [['hIns','health insurance'],['tIns','term insurance'],['fund','emergency fund'],['nominee','a nominee']].forEach(function(f){if(!sh[f[0]])s.shieldGaps.push(f[1]);});
   s.protection=(typeof protScore==='function')?protScore():0;
-  var med=(typeof medAll==='function')?medAll():[];
-  s.medCount=med.length;
-  var lastCheck='';med.forEach(function(m){if((m.d||'')>lastCheck&&/check|blood|report|doctor/i.test(m.type||''))lastCheck=m.d;});
-  s.lastCheckup=lastCheck;s.checkupAgo=cAgo(lastCheck);
+
+
+
+
   /* memories, legacy */
   s.memories=(typeof memAll==='function')?memAll():[];
   s.legacy=(typeof lgAll==='function')?lgAll():[];
@@ -15794,8 +15848,8 @@ function coachSnapshot(){
 /* ── the five specialists ── */
 function coachLife(s){
   var L=['Here is where your life actually stands today, '+s.name+'.'];
-  L.push('You are on dot #'+fmt(s.dot)+', with about '+fmt(s.remain)+' ahead. Your estimated Body Age reads '+s.bodyAge+' against a calendar age of '+s.age+' (a lifestyle estimate, not a diagnosis)'+
-    (s.hadj>0?' — your habits are the difference, and they are the part you control.':' — your habits are buying you time.'));
+  L.push('You are on dot #'+fmt(s.dot)+', with about '+fmt(s.remain)+' ahead.');
+
   if(s.chain>0)L.push('You have returned '+cPlural(s.chain,'day')+' in a row'+(s.bestChain>s.chain?' (your best streak is '+s.bestChain+')':' — your best yet')+'. Returning is the clearest evidence you are living deliberately.');
   else L.push('No streak running right now. Today can begin a new one — that is all it takes.');
   var moving=s.goalData.filter(function(g){return g.days>0;});
@@ -15819,21 +15873,21 @@ function coachGoal(s,target){
   L.push('What is the smallest piece of "'+(g.path.current?g.path.current.title:g.name)+'" you could finish today?');
   return L.join('\n\n');
 }
-function coachHealth(s){
-  var L=['Your health, as your own record shows it.'];
-  L.push('Estimated Body Age '+s.bodyAge+' against calendar age '+s.age+'. Protection score '+s.protection+'%. '+
-    (s.healthyStreak?'You have kept '+cPlural(s.healthyStreak,'healthy day')+' in a row.':'No healthy-day streak running right now.'));
-  L.push('You moved on '+s.exerciseWeek+' of the last 7 days'+
-    (s.exerciseWeek>=5?' — that is a genuinely strong week.':s.exerciseWeek>=3?'. One more session completes a solid week.':'. Two more this week would change the trend.'));
-  L.push('Today you have kept '+s.habitsToday+' of 12 habits'+(s.ritualsToday<5?' ('+s.ritualsToday+' of 5 rituals)':'')+'.'+
-    (s.habitsToday<4?' The cheapest win right now is water or a short walk — both take minutes.':' Steady.'));
-  if(s.checkupAgo===null)L.push('Your medical timeline holds '+cPlural(s.medCount,'record')+' but no check-up yet. Why it matters: a baseline recorded now makes every future reading meaningful.');
-  else if(s.checkupAgo>365)L.push('Your last check-up was '+Math.floor(s.checkupAgo/365)+'+ years ago ('+new Date(s.lastCheckup+'T12:00:00').toLocaleDateString('en-US',{month:'long',year:'numeric'})+'). An hour now protects thousands of dots.');
-  else L.push('Your last check-up was '+cPlural(s.checkupAgo,'day')+' ago — recent enough to rest easy.');
-  if(s.shieldGaps.length)L.push('Your shield still lacks '+s.shieldGaps.join(', ')+'. Protection is part of health: it decides what happens to the people you love if a day goes wrong.');
-  L.push('Which one of those feels most doable this week?');
-  return L.join('\n\n');
-}
+function coachHealth(s){return coachReflect(s);}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 function coachReflect(s){
   var L=[];
   if(s.lastRefl){
@@ -15842,10 +15896,10 @@ function coachReflect(s){
   }
   L.push('You have written '+cPlural(s.reflections,'reflection')+' in all, '+s.reflWeek+' this week and '+s.reflMonth+' this month.'+
     (s.wroteToday?' Today is already recorded.':' Today is still blank — one line is enough.'));
-  if(s.moodAvg!==null){
-    var lab=['heavy','low','okay','bright','radiant'][Math.round(s.moodAvg)]||'mixed';
-    L.push('Across '+cPlural(s.moodWeek.length,'logged day')+' this week your mood averages '+lab+'. Why I mention it: mood and reflection move together — the weeks you write more are usually the weeks you feel more.');
-  }
+
+
+
+
   if(s.memories.length){
     var m=s.memories[Math.floor(Math.random()*s.memories.length)];
     L.push('From your Memory DOTs: "'+m.title+'"'+(m.date?' — '+new Date(m.date+'T12:00:00').toLocaleDateString('en-US',{month:'long',year:'numeric'}):'')+'. That day is preserved forever now. Today could be too.');
@@ -15885,26 +15939,26 @@ function coachBriefing(s){
     var days=Math.round((rmNext(s.reminders[0])-Date.now())/MS);
     if(days<=7)L.push('Coming up: '+s.reminders[0].title+' in '+cPlural(Math.max(0,days),'day')+'.');
   }
-  if(s.habitsToday<3)L.push('Easiest win right now: water, or ten minutes of movement.');
+
   L.push('One thing to do first: '+(g&&g.path.current?'a 25-minute session on "'+g.path.current.title+'"':'write one honest line about today')+'.');
   return L.join('\n\n');
 }
 function coachWeekly(s){
   var L=['Your week, honestly reviewed.'];
-  L.push('Rituals: '+s.perfectWeek+' perfect '+(s.perfectWeek===1?'day':'days')+' out of 7. Movement on '+s.exerciseWeek+' days. '+cPlural(s.reflWeek,'reflection')+' written.');
+  L.push('All five rituals completed on '+s.perfectWeek+' of the last seven days.');
   L.push('Focus: '+cPlural(s.focusWeek,'session')+', '+Math.round(s.focusMinWeek)+' minutes.'+
     (s.focusWeek>=3?' That is a real week of work.':s.focusWeek?' A start — three sessions is where momentum begins.':''));
   var moved=s.goalData.filter(function(g){return g.idle!==null&&g.idle<=7;});
   var stalled=s.goalData.filter(function(g){return g.idle===null||g.idle>7;});
   if(moved.length)L.push('Moved this week: '+moved.map(function(g){return g.name+' ('+g.pct+'%)';}).join(', ')+'.');
   if(stalled.length)L.push('Waiting: '+stalled.map(function(g){return g.name;}).join(', ')+'. Not a judgement — just what the record shows.');
-  if(s.moodAvg!==null)L.push('Mood averaged '+(['heavy','low','okay','bright','radiant'][Math.round(s.moodAvg)]||'mixed')+' across '+s.moodWeek.length+' logged days.');
+
   L.push('For next week, pick one number above to move. Which one?');
   return L.join('\n\n');
 }
 function coachMonthly(s){
   var L=['A month of your life, in your own numbers.'];
-  L.push(cPlural(s.reflMonth,'reflection')+' written in 30 days. Best streak: '+cPlural(s.bestChain,'day')+'. Healthy streak: '+cPlural(s.healthyStreak,'day')+'.');
+  L.push(cPlural(s.reflMonth,'reflection')+' written in 30 days.');
   var walked=0,total=0;
   s.goalData.forEach(function(g){walked+=g.path.done;total+=g.path.total;});
   if(total)L.push('Across every Life Path you have walked '+walked+' of '+total+' milestones — '+Math.round(walked/total*100)+'% of the journeys you set for yourself.');
@@ -15976,7 +16030,7 @@ function cardsText(cards){
 /* ── the five modes, as cards ── */
 function cardsLife(s){
   var out=[cCard({icon:'dot',accent:'#9F5DEF',title:'Where you stand',
-    lines:['Dot #'+fmt(s.dot)+' · '+fmt(s.remain)+' ahead','Estimated Body Age '+s.bodyAge+' against a calendar age of '+s.age+'.'],
+    lines:['Dot #'+fmt(s.dot)+' · '+fmt(s.remain)+' ahead'],
     meter:{label:'Life lived',pct:Math.round(s.lived/(s.lived+s.remain)*100),color:'#9F5DEF'}})];
   out.push(cCard({icon:'spark',accent:s.chain?'#30D158':'#FF9F0A',title:s.chain?'Your streak is alive':'A streak is waiting',
     lines:[s.chain?cPlural(s.chain,'day')+' in a row · best '+s.bestChain:'Today can begin a new streak. That is all it takes.'],
@@ -16022,29 +16076,29 @@ function cardsGoal(s,target){
     actions:[{l:'Mark complete',f:"cMarkStep('"+esc2+"','"+g.path.current.id+"')"},{l:'View Life Path',f:"cOpenPath('"+esc2+"')"}]}));
   return out;
 }
-function cardsHealth(s){
-  var out=[cCard({icon:'pulse',accent:'#30D158',title:'Your body, today',
-    lines:['Estimated Body Age '+s.bodyAge+' against calendar age '+s.age+(s.healthyStreak?' · '+cPlural(s.healthyStreak,'healthy day')+' in a row':'')],
-    meter:{label:'Protection score',pct:s.protection,color:'#30D158'},
-    actions:[{l:'Open Health',f:"cOpenHealth()"}]})];
-  out.push(cCard({icon:'bolt',accent:s.exerciseWeek>=5?'#30D158':'#FF9F0A',title:'Movement this week',
-    lines:['You moved on '+s.exerciseWeek+' of the last 7 days.'+(s.exerciseWeek>=5?' A genuinely strong week.':s.exerciseWeek>=3?' One more completes a solid week.':' Two more would change the trend.')],
-    meter:{label:'Week',pct:Math.round(s.exerciseWeek/7*100),color:s.exerciseWeek>=5?'#30D158':'#FF9F0A'}}));
-  out.push(cCard({icon:'drop',accent:'#5AC8FA',title:'Habits today',
-    lines:[s.habitsToday+' of 12 kept'+(s.ritualsToday<5?' · '+s.ritualsToday+' of 5 rituals':'')+(s.habitsToday<4?'. Cheapest win: water, or a short walk.':'. Steady.')],
-    meter:{label:'Today',pct:Math.round(s.habitsToday/12*100),color:'#5AC8FA'},
-    actions:[{l:'Open Health',f:"cOpenHealth()"}]}));
-  if(s.checkupAgo===null)out.push(cCard({icon:'cal',accent:'#FF9F0A',title:'No check-up recorded',
-    lines:['A baseline recorded now makes every future reading meaningful.'],
-    actions:[{l:'Schedule reminder',f:"cRemind('Annual check-up')"}]}));
-  else if(s.checkupAgo>365)out.push(cCard({icon:'cal',accent:'#FF9F0A',title:'Check-up overdue',
-    lines:['Your last was '+new Date(s.lastCheckup+'T12:00:00').toLocaleDateString('en-US',{month:'long',year:'numeric'})+'. An hour now protects thousands of dots.'],
-    actions:[{l:'Schedule reminder',f:"cRemind('Annual check-up')"}]}));
-  if(s.shieldGaps.length)out.push(cCard({icon:'vault',accent:'#9F5DEF',title:'Your shield has gaps',
-    lines:['Still missing '+s.shieldGaps.join(', ')+'.','Why: protection decides what happens to the people you love if a day goes wrong.'],
-    actions:[{l:'Open Protection',f:"cOpenHealth()"}]}));
-  return out;
-}
+function cardsHealth(s){return cardsReflect(s);}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 function cardsReflect(s){
   var out=[];
   if(s.lastRefl){var ago=cAgo(s.lastRefl.key);
@@ -16056,9 +16110,9 @@ function cardsReflect(s){
       s.wroteToday?'Today is already recorded.':'Today is still blank — one line is enough.'],
     meter:{label:'This month',pct:Math.round(s.reflMonth/30*100),color:'#BE91F4'},
     actions:s.wroteToday?[]:[{l:'Continue writing',f:"cOpenWrite()"}]}));
-  if(s.moodAvg!==null)out.push(cCard({icon:'heart',accent:'#FF375F',title:'How the week felt',
-    lines:['Averaging '+(['heavy','low','okay','bright','radiant'][Math.round(s.moodAvg)]||'mixed')+' across '+cPlural(s.moodWeek.length,'logged day')+'.',
-      'Why I mention it: the weeks you write more are usually the weeks you feel more.']}));
+
+
+
   if(s.memories.length){var m=s.memories[new Date().getDate()%s.memories.length];
     out.push(cCard({icon:'life',accent:'#E8B44A',title:'Memory from time',
       lines:['"'+m.title+'"'+(m.date?' · '+new Date(m.date+'T12:00:00').toLocaleDateString('en-US',{month:'long',year:'numeric'}):'')],
@@ -16100,9 +16154,9 @@ function cardsBriefing(s){
     lines:['"'+g.path.current.title+'" on '+g.name,g.idle>=2?'Untouched for '+cPlural(g.idle,'day')+'.':'You are moving on it.'],
     meter:{label:'Path walked',pct:g.path.pct,color:'#9F5DEF'},
     actions:[{l:'Start DOTClock',f:"cOpenClock('"+g.name.replace(/'/g,"\\'")+"')"},{l:'Open goal',f:"cOpenGoal('"+g.name.replace(/'/g,"\\'")+"')"}]}));
-  if(s.habitsToday<4)out.push(cCard({icon:'drop',accent:'#30D158',title:'Health insight',
-    lines:[s.habitsToday+' of 12 habits kept today. Water or ten minutes of movement is the cheapest win.'],
-    actions:[{l:'Open Health',f:"cOpenHealth()"}]}));
+
+
+
   if(s.nudgesDue.length)out.push(cCard({icon:'heart',accent:'#5AC8FA',title:'Dot Nudge',
     lines:[s.nudgesDue[0].title,(typeof ndMessage==='function')?ndMessage(s.nudgesDue[0]):''],
     actions:[{l:'Open Dot Nudge',f:"cOpenNudge()"}]}));
@@ -16126,14 +16180,14 @@ function cardsWeekly(s){
       note:w.win?w.win[1]:'Nothing stood out, and that is a kind of week too.'}));
     if(w.challenge)out.push(rCard({icon:'wind',accent:'#A262F0',eyebrow:'The hardest part',
       title:w.challenge[0],note:w.challenge[1]+'. Named, not judged.'}));
-    out.push(rCard({icon:'pulse',accent:'#A262F0',eyebrow:'Health',
-      lines:['Moved '+w.health.moved+' of 7 days \u00b7 slept well '+w.health.slept+' of 7'],
-      note:w.health.focus?w.health.focus+' minutes of focused work.':''}));
-    if(w.mood.now)out.push(rCard({icon:'heart',accent:'#BE91F4',eyebrow:'Mood',
-      title:'Mostly '+w.mood.now,
-      note:(w.mood.prev&&w.mood.delta!==null)
-        ?(Math.abs(w.mood.delta)<.3?'About the same as last week.':(w.mood.delta>0?'Lighter than last week.':'Heavier than last week.'))
-        :'Across '+w.mood.n+' logged days.'}));
+
+
+
+
+
+
+
+
     if(w.goals.length)out.push(rCard({icon:'target',accent:'#A262F0',eyebrow:'Journeys',
       lines:w.goals.slice(0,3).map(function(g){return g.name+' \u2014 '+g.done+' of '+g.total+' ('+g.pct+'%)';})}));
     out.push(rCard({icon:'spark',accent:'#BE91F4',eyebrow:'For next week',quote:w.recommendation}));
@@ -16143,7 +16197,7 @@ function cardsWeekly(s){
 }
 function cardsWeeklyBase(s){
   var out=[cCard({icon:'chart',accent:'#9F5DEF',title:'Your week',
-    lines:[s.perfectWeek+' perfect '+(s.perfectWeek===1?'day':'days')+' · movement on '+s.exerciseWeek+' · '+cPlural(s.reflWeek,'reflection')],
+    lines:[s.perfectWeek+' perfect days · '+cPlural(s.reflWeek,'reflection')],
     meter:{label:'Perfect days',pct:Math.round(s.perfectWeek/7*100),color:'#9F5DEF'}})];
   out.push(cCard({icon:'bolt',accent:'#FF9F0A',title:'Focus',
     lines:[cPlural(s.focusWeek,'session')+' · '+Math.round(s.focusMinWeek)+' minutes'+(s.focusWeek>=3?'. A real week of work.':s.focusWeek?'. Three is where momentum begins.':'')],
@@ -16156,8 +16210,8 @@ function cardsWeeklyBase(s){
   if(stalled.length)out.push(cCard({icon:'wind',accent:'#8E8E93',title:'Waiting',
     lines:[stalled.map(function(g){return g.name;}).join(' · '),'Not a judgement — just what the record shows.'],
     actions:[{l:'Start DOTClock',f:"cOpenClock('"+stalled[0].name.replace(/'/g,"\\'")+"')"}]}));
-  if(s.moodAvg!==null)out.push(cCard({icon:'heart',accent:'#FF375F',title:'How it felt',
-    lines:['Mood averaged '+(['heavy','low','okay','bright','radiant'][Math.round(s.moodAvg)]||'mixed')+' across '+cPlural(s.moodWeek.length,'logged day')+'.']}));
+
+
   out.push(cCard({icon:'spark',accent:'#9F5DEF',title:'For next week',
     quote:'Pick one number above to move. Which one?'}));
   return out;
@@ -16166,7 +16220,7 @@ function cardsMonthly(s){
   var walked=0,total=0;
   s.goalData.forEach(function(g){walked+=g.path.done;total+=g.path.total;});
   var out=[cCard({icon:'moon',accent:'#9F5DEF',title:'A month of your life',
-    lines:[cPlural(s.reflMonth,'reflection')+' written · best streak '+cPlural(s.bestChain,'day')+' · healthy streak '+cPlural(s.healthyStreak,'day')],
+    lines:[cPlural(s.reflMonth,'reflection')+' written · best streak '+cPlural(s.bestChain,'day')],
     meter:{label:'Days written',pct:Math.round(s.reflMonth/30*100),color:'#9F5DEF'}})];
   if(total)out.push(cCard({icon:'life',accent:'#FF9F0A',title:'Journeys walked',
     lines:[walked+' of '+total+' milestones across every Life Path.'],
@@ -16329,7 +16383,7 @@ function lifeReport(s){
   /* 7 · REFLECTION — short, and only ever one thought */
   var rq;
   if(s.lastRefl&&cAgo(s.lastRefl.key)<=1)rq='You wrote: "'+s.lastRefl.text.slice(0,80)+(s.lastRefl.text.length>80?'…':'')+'"';
-  else if(s.moodAvg!==null&&s.moodAvg<2)rq='This week has felt heavy. Naming why is often enough to lighten it.';
+
   else if(s.reflections===0)rq='One honest line today becomes a memory you can revisit for years.';
   else rq='What would you want to remember about today, ten years from now?';
   R.push(rCard({icon:'moon',accent:'#BE91F4',eyebrow:'Reflection',
@@ -16364,21 +16418,21 @@ function reportGoal(s,target){
     why:g.path.current?'It is the one milestone standing between you and '+(g.path.remaining-1>0?(g.path.remaining-1)+' others':'completion')+'.':'',
     actions:[{l:'Start DOTClock',f:"cOpenClock('"+e+"')"},{l:'View Life Path',f:"cOpenPath('"+e+"')"}]});
 }
-function reportHealth(s){
-  var steps=[];
-  if(s.exerciseWeek<5)steps.push('One walk or session today');
-  if(s.habitsToday<4)steps.push('Water and ten minutes of movement');
-  if(s.checkupAgo===null||s.checkupAgo>365)steps.push('Book a check-up');
-  if(s.shieldGaps.length)steps.push('Close one shield gap: '+s.shieldGaps[0]);
-  return rStructured({icon:'pulse',accent:'#30D158',eyebrow:'Health',
-    big:s.exerciseWeek+' / 7',bigSub:'days moved this week',
-    title:'Body age '+s.bodyAge+' against '+s.age,
-    note:s.healthyStreak?cPlural(s.healthyStreak,'healthy day')+' in a row.':'No healthy streak running.',
-    meter:{label:'Protection score',pct:s.protection,color:'#30D158'},
-    steps:steps,
-    why:'Habits are the only part of your Body Age you control.',
-    actions:[{l:'Open Health',f:"cOpenHealth()"}]});
-}
+function reportHealth(s){return reportLife(s);}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 function reportProductivity(s){
   var g=s.goalData.filter(function(x){return x.path.current;})[0];
   var steps=[];
@@ -16400,7 +16454,7 @@ function reportReflect(s){
     title:s.wroteToday?'Today is recorded':'Today is still blank',
     note:s.lastRefl?'Last: "'+s.lastRefl.text.slice(0,70)+(s.lastRefl.text.length>70?'…':'')+'"':'One line is enough to begin.',
     meter:{label:'This month',pct:Math.round(s.reflMonth/30*100),color:'#BE91F4'},
-    steps:['Write one honest sentence','Name the mood behind it'],
+    steps:['Write one honest sentence','Name one detail you want to remember'],
     why:'The weeks you write more are usually the weeks you feel more.',
     actions:s.wroteToday?[{l:'Open today',f:"cOpenWrite()"}]:[{l:'Continue writing',f:"cOpenWrite()"}]});
 }
@@ -16637,7 +16691,7 @@ function coachRouteCards(q){
   if(/month|monthly|30 day/.test(t))return cardsMonthly(s);
   if(/remind|upcoming|coming up|whats next|what.s next|schedule|calendar|due|appointment/.test(t))return reportReminders(s);
   if(/memor|remember|look back|nostalg|past/.test(t))return reportMemory(s);
-  if(/health|body|exercise|fit|sleep|water|doctor|medic|insur|protect/.test(t))return reportLife(s);
+  if(/insur|protect/.test(t))return reportLife(s);
   if(/goal|book|business|project|milestone|progress|path/.test(t))return reportGoal(s);
   if(/focus|productiv|time|session|dotclock|distract|procrastin/.test(t))return reportProductivity(s);
   if(/reflect|journal|write|mood|feel|lost|sad|down|grateful/.test(t))return reportReflect(s);
@@ -16686,7 +16740,7 @@ function coachRoute(q){
   if(/month|monthly|30 day/.test(t))return coachMonthly(s);
   if(/remind|upcoming|coming up|whats next|what.s next|schedule|calendar|due|appointment/.test(t))return coachReminders(s);
   if(/memor|remember|look back|nostalg|past/.test(t))return coachMemories(s);
-  if(/health|body|exercise|fit|sleep|water|doctor|medic|insur|protect/.test(t))return coachHealth(s);
+  if(/insur|protect/.test(t))return coachHealth(s);
   if(/goal|book|business|project|milestone|progress|path/.test(t))return coachGoal(s);
   if(/focus|productiv|time|session|dotclock|distract|procrastin/.test(t))return coachProductivity(s);
   if(/reflect|journal|write|mood|feel|lost|sad|down|grateful/.test(t))return coachReflect(s);
@@ -16700,9 +16754,9 @@ function coachAsk(q){
   sendCoach();
 }
 
-function coachContext(){
-  return 'You are a warm, grounded reflection companion for My Last Dot. Use only recorded activity below. Missing entries do not prove an activity did not happen. Offer at most three small optional actions. Respect grief and chosen family labels. Do not diagnose, predict lifespan, claim reminders were scheduled, or invent private details. Ask one relevant question when intent is unclear. Current recorded summary: '+cardsText(coachWholeAppCards(coachSnapshot()));
-}
+
+
+
 function lpCoachBrief(){
   var all=(U.goals||[]).concat(extraGoals),out=[];
   all.slice(0,4).forEach(function(g){
@@ -16732,18 +16786,18 @@ function localCoach(q){
 }
 function _localCoachBase(q){
   var lived=daysOld(U.dob),remain=remainDays();
-  var hadj=hOffset(U.health);
+
   var goals=(U.goals||[]).concat(extraGoals);
   q=q.toLowerCase();
   if(q.indexOf('lost')>=0||q.indexOf('sad')>=0||q.indexOf('down')>=0)
     return 'Feeling lost is often a sign you\'re between chapters — not off the map. Here\'s what your dots say: you\'ve invested '+fmt(lived)+' of them building who you are today, and roughly '+fmt(remain)+' are still unwritten. That\'s not a countdown — it\'s a canvas.\n\nStart small: pick ONE of your goals'+(goals.length?' — maybe "'+goals[0]+'" —':'')+' and give it just 30 minutes today. Motion creates clarity.\n\nWhat\'s one thing you did in the past year that made you feel alive?';
   if(q.indexOf('plan')>=0||q.indexOf('30')>=0)
-    return 'Here\'s your 30-dot plan:\n\nDots 1–7: Foundation. Sleep 8h, move 30min daily. Nothing else.\nDots 8–14: Add focus. One hour each morning on "'+(goals[0]||'your top goal')+'".\nDots 15–21: Review + adjust. What worked? Double it.\nDots 22–30: Momentum. Tell someone your goal — accountability multiplies results.\n\nThirty dots is 0.1% of your total life but can redirect the other '+fmt(remain)+'.\n\nWhich day will you start — today\'s dot, or tomorrow\'s?';
-  if(q.indexOf('health')>=0||q.indexOf('body')>=0||q.indexOf('fit')>=0){
-    var _n=normalizeHealth(U.health);
-    if(hadj>0)return 'Your estimated Body Age is running '+hadj+' years ahead of your calendar — a lifestyle estimate, not a diagnosis, and one that biology loves to revise. Your habits are how you protect the dots ahead.\n\nPriority order for you:\n'+((_n.smoke==='daily'||_n.smoke==='vape'||_n.smoke==='occasional')?'1. Smoking — every smoke-free day protects the dots ahead\n':'')+((_n.sleepHrs==='<6')?'2. Sleep — a full night gives tomorrow\'s dot a stronger start\n':'')+((_n.exmin!==null&&_n.exmin<30)?'3. Movement — 30 minutes a day gives your future dots a stronger chance to be lived well\n':'')+'\nPick just ONE this week. Which will it be?';
-    return 'Your estimated Body Age matches or beats your calendar age — beautiful. Keep going: your habits are helping protect the dots ahead. To level up, add strength training twice weekly if you haven\'t, and protect your sleep like treasure.\n\nWhat part of your health feels weakest right now?';
-  }
+    return 'Choose one goal, write down one small step and review it in seven days.';
+
+
+
+
+
   if(q.indexOf('focus')>=0||q.indexOf('priorit')>=0)
     return 'With '+fmt(remain)+' dots ahead, here\'s the honest math: if you gave 500 dots to your top goal, you\'d still have '+fmt(remain-500)+' for everything else. Focus isn\'t sacrifice — it\'s allocation.\n\nYour stated goals: '+(goals.join(', ')||'none set yet — that\'s step one')+'.\n\nThe question isn\'t what to focus on. It\'s: which goal, if completed, makes the others easier or unnecessary?';
   if(q.indexOf('motivat')>=0||q.indexOf('inspire')>=0)
@@ -16776,56 +16830,57 @@ function sendCoach(){
   if(q.toLowerCase()==='my life journey'){
     var checklist=coachRouteCards(q);finish(cardsText(checklist),checklist);return;
   }
-  /* Guaranteed answer: built-in coach fires after 6s no matter what */
-  var failsafe=setTimeout(function(){var t=localCoach(q);finish(t,window._coachCards);},6000);
-
-  /* Build API messages: must alternate and START with user */
-  var apiMsgs=[];
-  chatLog.forEach(function(m){
-    if(m.text==='…')return;
-    var role=(m.role==='me')?'user':'assistant';
-    if(apiMsgs.length===0&&role!=='user')return;           /* drop leading assistant greeting */
-    if(apiMsgs.length&&apiMsgs[apiMsgs.length-1].role===role){
-      apiMsgs[apiMsgs.length-1].content+='\n'+m.text;      /* merge consecutive same-role */
-    }else{
-      apiMsgs.push({role:role,content:m.text});
-    }
-  });
-
-  /* Production architecture: the browser NEVER holds an AI credential.
-     CoachService routes to OUR backend (window.TLD_COACH_ENDPOINT — a
-     Firebase callable / Cloud Run URL supplied at deployment) with a hard
-     timeout; in device mode, or on any failure, the built-in local coach
-     answers. The legacy direct call remains only for the claude.ai preview
-     environment where it works without any embedded key. */
-  CoachService.ask({system:coachContext(),messages:apiMsgs},function(txt){
-    clearTimeout(failsafe);
-    if(txt)finish(txt);
-    else{var t2=localCoach(q);finish(t2,window._coachCards);}
-  });
+  var reply=localCoach(q);finish(reply,window._coachCards);
 }
-var CoachService={
-  /* the browser talks ONLY to our own backend. When no endpoint is
-     configured, the built-in local coach answers — no external AI provider
-     is ever called from this file, in any mode. */
-  ask:function(payload,done){
-    var ended=false;
-    function end(t){if(ended)return;ended=true;try{done(t);}catch(e){}}
-    var endpoint=(typeof window!=='undefined'&&window.TLD_COACH_ENDPOINT)||null;
-    if(!endpoint){end('');return;}                     /* device: local coach, instantly */
-    var to=setTimeout(function(){end('');},15000);     /* never an endless \u2026 */
-    try{
-      fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
-        body:JSON.stringify({system:payload.system,messages:payload.messages,max_tokens:800})})
-      .then(function(r){return r.json();})
-      .then(function(d){
-        clearTimeout(to);
-        end((d&&typeof d.text==='string')?d.text.trim():'');
-      })
-      .catch(function(){clearTimeout(to);end('');});
-    }catch(e){clearTimeout(to);end('');}
-  }
-};
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 function scrollChat(){
   if(curTab!=='coach')return;
   var box=document.getElementById('chat-box'),sc=document.querySelector('#s-app .scroll');
@@ -17193,9 +17248,9 @@ function dcSave(key,dayNum){
   }
   buzz(5);
   openCrystal(key,dayNum);                  /* the card repaints · Life never rerenders */
-  /* ONE day is ONE canonical Firestore Day document — no Dot Card collection.
-     Clearing counts: a null mood and an emptied reflection are explicit
-     edits and must travel exactly like written ones. */
+  if(txt===prevJ)return; // Mood is device-only.
+
+
   try{
     if(typeof TLDData!=='undefined')
       TLDData.sync('days',key,TLDData.days.read(key));
@@ -17808,7 +17863,7 @@ function ring(val,size,color,label){
    gfocus/{goal}: [{schema:1,d,ts,plan,done,pause,hour}]  (Firestore-ready)
    Future-ready: ambient[] sound ids, chime id reserved per session. */
 var DC={phase:'setup',goal:'',dur:25,endAt:0,left:0,paused:false,pauseStart:0,pauseMs:0,startedAt:0,timer:null,wake:null};
-var DC_DRAFT={mood:null,energy:null,photo:null,voice:null};
+var DC_DRAFT={photo:null,voice:null};
 /* One ecosystem. Every module is a DOT. */
 var MODS={
   today:{name:'Today DOT',color:'#9F5DEF',phil:'One meaningful day.'},
@@ -17877,7 +17932,7 @@ function dcInsights(g){
 function dcRecommend(g){
   var fs=dcFocusStats(g),st=goalStats(g);
   if(fs.n===0)return 'Start small today — 15 focused minutes beats a perfect plan.';
-  if(fs.longest>=90)return 'You go deep. Remember to stand, breathe, and drink water between long sessions.';
+  if(fs.longest>=90)return 'You go deep. Leave a little space between long sessions.';
   if(st.streak>=3)return 'A '+st.streak+'-day streak is alive — schedule tomorrow\u2019s session now to protect it.';
   if(fs.avg<20)return 'Your sessions average '+Math.round(fs.avg)+' min. Try one 30-minute block — depth compounds.';
   return 'Same time tomorrow? Rituals beat motivation.';
@@ -17887,7 +17942,7 @@ function dcOpen(){
   if(!GOAL.name)return;
   dcStopClock();
   DC={phase:'setup',goal:GOAL.name,dur:25,endAt:0,left:0,paused:false,pauseStart:0,pauseMs:0,startedAt:0,timer:null,wake:null,logged:false};
-  DC_DRAFT={mood:null,energy:null,photo:null,voice:null};
+  DC_DRAFT={photo:null,voice:null};
   tldOpenLayer('dotclock-screen');
   dcRender();
 }
@@ -18091,7 +18146,7 @@ function dcDoneView(){
   '<button class="btn quiet sm" style="margin:0 auto" onclick="dcSaveLog(true)">Just save the minutes</button></div>';
 }
 function dcLogView(){
-  var meta=gmeta(DC.goal)||{type:'custom',fields:['Progress','Extra']};
+  var meta=(gmeta(DC.goal)?.type==='fit'?null:gmeta(DC.goal))||{type:'custom',fields:['Progress','Extra']};
   var T=GTYPES[meta.type]||GTYPES.custom;
   var f1=meta.type==='custom'?meta.fields[0]:T.f1;
   var f2=meta.type==='custom'?meta.fields[1]:T.f2;
@@ -18104,10 +18159,10 @@ function dcLogView(){
   '<div><div class="caption info" style="margin-bottom:.3rem">'+esc(f2)+'</div><input id="dc-a2" type="number" inputmode="numeric" placeholder="0"/></div></div>'+
   '<div style="margin-top:.7rem"><div class="caption info" style="margin-bottom:.3rem">Reflection</div>'+
   '<textarea id="dc-note" rows="3" placeholder="What did you accomplish today?" style="resize:none"></textarea></div>'+
-  '<div class="eyebrow" style="margin:.9rem 0 .4rem">Mood</div>'+
-  '<div class="gmood" id="dc-mood">'+MOOD_EMOJI.map(function(m,i){return '<button aria-label="'+MOOD_WORD[i]+'" onclick="dcMood('+i+')">'+miniMood(i)+'</button>';}).join('')+'</div>'+
-  '<div class="eyebrow" style="margin:.9rem 0 .4rem">Energy</div>'+
-  '<div class="dc-energy" id="dc-energy">'+[1,2,3,4,5].map(function(e){return '<button onclick="dcEnergy('+e+')" aria-label="energy '+e+'">'+icon('bolt',13)+'</button>';}).join('')+'</div>'+
+
+
+
+
   '<div style="display:flex;align-items:center;gap:.7rem;margin-top:.9rem">'+
   '<button class="btn ghost sm" onclick="AppCamera.openToInput(\'dc-photo-cam\',\'environment\',\'Take a focus photo\')" data-media-kind="camera">Camera</button>'+
   '<button class="btn ghost sm" onclick="document.getElementById(\'dc-photo\').click()" data-media-kind="gallery">Gallery</button>'+
@@ -18121,12 +18176,12 @@ function dcLogView(){
   '<button class="btn full" style="margin-top:1.1rem" onclick="dcSaveLog(false)">Save this focus dot ✦</button>'+
   '</div></div>';
 }
-function dcMood(i){DC_DRAFT.mood=i;
-  var row=document.getElementById('dc-mood');
-  if(row)for(var k=0;k<row.children.length;k++)row.children[k].classList.toggle('on',k===i);}
-function dcEnergy(e){DC_DRAFT.energy=e;
-  var row=document.getElementById('dc-energy');
-  if(row)for(var k=0;k<row.children.length;k++)row.children[k].classList.toggle('on',k<e);}
+
+
+
+
+
+
 function dcPhoto(inp){
   var _n=document.getElementById('dc-photo-note');if(_n)_n.textContent='adding…';
   var f=inp.files&&inp.files[0];if(!f)return;
@@ -18146,14 +18201,14 @@ function dcSaveLog(quick){
   /* merge into today's goal dot — the journey updates itself */
   var arr=gdots(g);var today=null;
   arr=arr.filter(function(x){if(x.d===todayKey()){today=x;return false;}return true;});
-  var dot=today||{schema:1,d:todayKey(),min:0,a1:0,a2:0,note:'',mood:null,photo:null};
+  var dot=today||{schema:1,d:todayKey(),min:0,a1:0,a2:0,note:'',photo:null};
   dot.min=(+dot.min||0)+DC.doneMin;
   dot.a1=(+dot.a1||0)+a1;dot.a2=(+dot.a2||0)+a2;
   if(note)dot.note=dot.note?dot.note+' · '+note:note;
-  if(DC_DRAFT.mood!==null)dot.mood=DC_DRAFT.mood;
+
   if(DC_DRAFT.photo)dot.photo=DC_DRAFT.photo;
   if(DC_DRAFT.voice)dot.voice=DC_DRAFT.voice;
-  if(DC_DRAFT.energy)dot.energy=DC_DRAFT.energy;
+
   arr.push(dot);
   if(!gdotsSet(g,arr))return;          /* storage failed → nothing recorded, retry allowed */
   DC.logged=true;
@@ -18317,10 +18372,10 @@ function shareAny(title,text,imgDataUrl){
 var SD={photo:null,url:null,acc:null};
 /* today, read from where Today already keeps it */
 function sdData(){
-  var names={sleep:'Sleep',move:'Move',read:'Read',breathe:'Breathe',water:'Water'};
+  var names=HABIT_NAMES;
   var kept=[];
   Object.keys(names).forEach(function(k){if(habits[k])kept.push(names[k]);});
-  return {mood:store.get('mood_'+todayKey(),null),kept:kept,streak:chainCount()};
+  return {kept:kept,streak:chainCount()};
 }
 /* a day with nothing kept is still a day · no shame, no scores, no zero */
 function sdDateLabel(){
@@ -18901,9 +18956,9 @@ function dotCardFeeling(date,data){
   if(typeof explicit==='string'&&explicit.trim())return explicit.trim().slice(0,24);
   var saved=typeof store!=='undefined'?store.get('dotMessage_'+date,null):null;
   if(saved&&typeof saved.feeling==='string'&&saved.feeling.trim())return saved.feeling.trim().slice(0,24);
-  var mood=data.mood;
-  if(mood===undefined||mood===null)mood=typeof store!=='undefined'?store.get('mood_'+date,null):null;
-  return MOOD_WORD[mood]?{scene:mood}:'';
+  return '';
+
+
 }
 var moodPrint=MOOD_WORD.map(function(label,i){
  var img=new Image();
@@ -19087,14 +19142,14 @@ function sdPastCompose(){
 function sdPastCaption(voiceLinks,voiceLimited){
   var dk=SD.pastDate,c=dcShareContent(dk,SD),L=[];
   var dt=new Date(dk+'T12:00:00'),age=Math.max(0,Math.floor((dt.getTime()-new Date(U.dob).getTime())/(MS*365.25)));
-  var mo=store.get('mood_'+dk,null),hb=store.get('habits_'+dk,null),ach=[];
+  var hb=store.get('habits_'+dk,null),ach=[];
   if(hb)Object.keys(hb).forEach(function(k){if(hb[k])ach.push(HABIT_NAMES[k]||k);});
   L.push('A Dot from '+U.name+' has found you.');
   L.push(dcDayLabel(dk)+' · '+dt.toLocaleDateString(undefined,{month:'long',day:'numeric',year:'numeric'})+
     ' · Dot '+fmt(ptDotN(dk))+'. Message written on '+todayKey()+'.');
   if(SD.feeling)L.push('MY FEELING · '+SD.feeling);
   L.push('YEAR OF JOURNEY \u00b7 '+age);
-  if(mo!==null)L.push('MOOD \u00b7 '+(MOOD_WORD[mo]||'Recorded'));
+
   if(ach.length)L.push('ACHIEVEMENTS \u00b7 '+ach.join(' \u00b7 '));
   if(SD.pastSel.words&&c.words)L.push('FROM THEN \u00b7 \u201C'+c.words.text+'\u201D');
   if(SD.pastSel.journal&&c.journal)L.push('FROM THE JOURNAL, THAT DAY \u00b7 \u201C'+c.journal.text+'\u201D');
@@ -21338,7 +21393,7 @@ var LP_TEMPLATES={
   biz:['Business Idea','Market Research','Register Company','Create Brand','Launch Website','First Sale','First ₹1 Lakh','First Employee','₹10 Lakhs Revenue','₹1 Crore Revenue','Open Second Branch','International Customers','Financial Freedom'],
   book:['Choose Topic','Research','Outline','Chapter 1','25% Written','50% Written','75% Written','First Draft','Editing','Publish','First Reader Review','Bestseller'],
   travel:['Choose Destination','Budget Planning','Passport','Visa','Book Tickets','Packing','Journey Begins','Return Memories','Memory DOT Created'],
-  fit:['Decide the Goal','First Workout','One Full Week','10 Sessions','First Visible Change','25 Sessions','Halfway Point','50 Sessions','Target Reached','Keep It for Life'],
+
   study:['Choose the Subject','Gather Materials','Study Plan','First Session','First Chapter','Halfway Through','First Practice Test','Revision','Final Preparation','Certified'],
   home:['Decide the Dream','Budget Plan','Start Saving','Shortlist Locations','Site Visits','Loan Approval','Booking Done','Construction Begins','Interiors','Housewarming'],
   custom:['Decide What This Means','First Small Step','Build the Habit','First Real Progress','Halfway There','Push Through','Almost There','Completed']
@@ -21346,12 +21401,12 @@ var LP_TEMPLATES={
 var LP_KEYS=[['biz',['business','startup','company','shop','venture','entrepre']],
   ['book',['book','write','writing','author','novel','publish']],
   ['travel',['travel','trip','journey','visit','world','tour','pilgrim']],
-  ['fit',['fit','gym','weight','run','health','workout','marathon','yoga']],
+
   ['study',['study','learn','exam','course','degree','skill','certif','language']],
   ['home',['home','house','flat','apartment','property','dream house']]];
 function lpKind(goal){
   var m=(typeof gmeta==='function')?gmeta(goal):null;
-  if(m&&m.type){var map={biz:'biz',book:'book',fit:'fit',study:'study'};if(map[m.type])return map[m.type];}
+  if(m&&m.type){var map={biz:'biz',book:'book',study:'study'};if(map[m.type])return map[m.type];}
   var n=(goal||'').toLowerCase();
   for(var i=0;i<LP_KEYS.length;i++)
     for(var j=0;j<LP_KEYS[i][1].length;j++)
@@ -21981,7 +22036,7 @@ function lpSection(goalName,standalone){
 var AR={view:'calendar',y:0,m:0,day:'',q:'',filters:{},page:0,idx:null};
 var AR_FILTERS=[
   ['photos','Photos'],['videos','Videos'],['voice','Voice notes'],['letters','Letters'],
-  ['memory','Memory DOTs'],['legacy','Legacy DOTs'],['health','Health records'],
+  ['memory','Memory DOTs'],['legacy','Legacy DOTs'],
   ['travel','Travel memories'],['goals','Goals'],['path','Life Path'],['ach','Achievements']];
 var AR_MONTHS=['January','February','March','April','May','June','July','August','September','October','November','December'];
 function arTouch(o,k,d){if(!o[d])o[d]={d:d,types:{},text:'',tags:{},items:[]};return o[d];}
@@ -22009,10 +22064,10 @@ function arBuild(){
       var d3=k.slice(11),h=store.get(k.slice(4),null);
       if(h){var n=0;Object.keys(h).forEach(function(x){if(h[x])n++;});
         if(n)add(d3,'day','Rituals',n+' of 5 kept');}
-    }else if(k.indexOf('tld_phabits_')===0){
-      var d4=k.slice(12),p=store.get(k.slice(4),null);
-      if(p){var n2=0;Object.keys(p).forEach(function(x){if(p[x])n2++;});
-        if(n2)add(d4,'day','Health habits',n2+' kept');}
+
+
+
+
     }
   });}catch(e){}
   /* Memory DOTs */
@@ -22037,16 +22092,16 @@ function arBuild(){
       (e.media||[]).forEach(function(x){if(x.type==='video')arMark(r,'videos');if(x.type==='voice')arMark(r,'voice');});}
   });
   /* Health records */
-  (typeof medAll==='function'?medAll():[]).forEach(function(raw){
-    var m=(typeof medNorm==='function')?medNorm(raw):raw;
-    add(m.d,'health',m.title,(m.diagnosis||'')+' '+(m.notes||'')+' '+(m.doctor||'')+' '+(m.hospital||'')+' '+(m.type||''),{id:m.id,kind:'health'});
-    var r=days[m.d];
-    if(r){r.tags[m.type||'Health']=true;
-      (m.attachments||[]).forEach(function(a){
-        if(a.kind==='image')arMark(r,'photos');
-        if(a.kind==='video')arMark(r,'videos');
-        if(a.kind==='voice')arMark(r,'voice');});}
-  });
+
+
+
+
+
+
+
+
+
+
   /* Goal dots + focus sessions */
   var gd=(typeof gdotsAll==='function')?gdotsAll():{};
   Object.keys(gd).forEach(function(g){
@@ -22337,7 +22392,7 @@ function arDayRecords(key){
   var groups={};
   r.items.forEach(function(it){(groups[it.type]=groups[it.type]||[]).push(it);});
   Object.keys(groups).forEach(function(t){
-    var label={day:'That day',memory:'Memory DOTs',legacy:'Legacy',health:'Health records',goals:'Goals',path:'Life Path',ach:'Achievements'}[t]||t;
+    var label={day:'That day',memory:'Memory DOTs',legacy:'Legacy',goals:'Goals',path:'Life Path',ach:'Achievements'}[t]||t;
     h+='<div class="card"><div class="eyebrow" style="margin-bottom:.5rem;color:'+arTypeColor(t)+'">'+label+'</div>';
     groups[t].forEach(function(it){
       h+='<div class="tl-item"><div class="tl-dot" style="background:'+arTypeColor(t)+'"></div>'+
@@ -22694,11 +22749,11 @@ var ND_CATS={
   family:{l:'Family time',i:'heart',c:'#FF375F',d:180},
   relations:{l:'Relationships',i:'user',c:'#FF9F0A',d:120},
   health:{l:'Protection',i:'pulse',c:'#30D158',d:90},
-  checkup:{l:'Health check-up',i:'pulse',c:'#30D158',d:365},
-  dental:{l:'Dental check-up',i:'spark',c:'#5AC8FA',d:365},
-  eye:{l:'Eye check-up',i:'sun',c:'#9F5DEF',d:365},
-  exercise:{l:'Exercise',i:'bolt',c:'#30D158',d:7},
-  meditation:{l:'Meditation',i:'moon',c:'#9F5DEF',d:7},
+
+
+
+
+
   learning:{l:'Learning',i:'cap',c:'#4F6BF6',d:30},
   reading:{l:'Reading',i:'book',c:'#4F6BF6',d:30},
   goals:{l:'Personal goals',i:'target',c:'#FF9F0A',d:60},
@@ -22717,12 +22772,12 @@ var ND_WORDS={
   travel:['Some journeys wait quietly until you are ready. Yours still waits.','Life is waiting beyond your comfort zone.','Your future memories are already packing.'],
   family:['The people who love you are one call away.','Time with them is never time spent.','A shared afternoon becomes someone\u2019s favourite memory.'],
   relations:['Someone would smile to hear from you today.','Connection is how a dot becomes a story.','Small gestures keep love alive.'],
-  health:['Take care of yourself so you can enjoy many more dots.','A stronger body gives every remaining day more value.','Your body carries you through every dot. Thank it today.'],
-  checkup:['Knowing is kinder than wondering.','An hour today can protect thousands of dots.','Take care of yourself so you can enjoy many more dots.'],
-  dental:['A small visit now saves a big one later.','Take care of the smile people remember.'],
-  eye:['Protect the eyes that watch your whole story unfold.','Clear sight, clearer days.'],
-  exercise:['Strength protects tomorrow.','Even ten minutes counts as a yes to yourself.'],
-  meditation:['A peaceful mind protects a meaningful life.','Two quiet minutes belong entirely to you.'],
+  health:['Take a moment to review your safeguards.'],
+
+
+
+
+
   learning:['Curiosity keeps a life young.','One page, one idea, one better dot.'],
   reading:['A few pages tonight is enough.','Books are borrowed lives. Borrow one this week.'],
   goals:['Some dreams quietly wait for you.','Every journey begins with one decision.','Progress needs only one small dot today.'],
@@ -22820,7 +22875,7 @@ function ndStats(){
   a.forEach(function(n){
     if(n.status==='done'){done++;cats[n.cat]=1;
       if(n.cat==='travel')travel++;
-      if(n.cat==='checkup'||n.cat==='dental'||n.cat==='eye')checks++;}
+    }
     if(n.status==='skipped')skip++;
     post+=(n.postponed||0);
   });
@@ -22906,7 +22961,7 @@ function ndListView(){
     '<div class="statile"><div class="lab">Waiting</div><div class="val countup" data-target="'+st.active+'">0</div></div>'+
     '<div class="statile"><div class="lab">Balance</div><div class="val"><span class="countup" data-target="'+st.balance+'">0</span>%</div></div>'+
     '<div class="statile"><div class="lab">Journeys</div><div class="val countup" data-target="'+st.travel+'" style="color:var(--teal)">0</div></div>'+
-    '<div class="statile"><div class="lab">Check-ups</div><div class="val countup" data-target="'+st.checks+'">0</div></div>'+
+
     '<div class="statile"><div class="lab">Cover</div><div class="val num">'+st.ins+'/3</div></div></div>';
   }
   function rows(list,label,tone){
@@ -27223,7 +27278,7 @@ function fdbReveal(){
 function fdbVault(){
   var sh={};try{sh=(typeof shieldGet==='function'&&shieldGet())||{};}catch(e){}
   return {health:!!sh.hIns,life:!!sh.tIns,accident:!!sh.aIns,vehicle:!!sh.vIns,
-          home:!!sh.homeIns,fund:!!sh.fund,nominee:!!sh.nominee,medcard:!!sh.medcard};
+          home:!!sh.homeIns,fund:!!sh.fund,nominee:!!sh.nominee};
 }
 /* the Protection Vault lives inside the Protection (Health) section · the Soul
    sends the user THERE rather than keeping a second copy of the truth */
@@ -27385,8 +27440,8 @@ function fdbMsIcon(title,fam){
   if(/emergency|insur|cover|protect|shield|nominee/.test(t))return 'shieldPlus';
   if(/invest|mutual|stock|sip|portfolio|wealth|equity/.test(t))return 'sprout';
   if(/save|saving|fund|money|financ|lakh|crore|retire|amount|budget/.test(t))return 'coin';
-  if(/fit|gym|run|walk|weight|exercise|yoga|steps/.test(t))return 'steps';
-  if(/health|medical|doctor|checkup|heart|sugar|bp\b|sleep/.test(t))return 'pulse';
+
+
   if(/dream|wish|hope|someday/.test(t))return 'spark';
   return 'dot';
 }
@@ -27661,7 +27716,7 @@ function fdbShieldLabels(){
     if(typeof shieldGet!=='function')return out;
     var sh=shieldGet()||{};
     var L={hIns:'health cover',tIns:'term cover',aIns:'accident cover',vIns:'vehicle cover',
-           homeIns:'home cover',fund:'an emergency fund',nominee:'a nominee',medcard:'a medical card'};
+           homeIns:'home cover',fund:'an emergency fund',nominee:'a nominee'};
     Object.keys(L).forEach(function(k){if(sh[k])out.push(L[k]);});
   }catch(e){}
   return out;
@@ -30540,7 +30595,7 @@ var UserProfileService={
    FIRESTORE OWNERSHIP MODEL (granular, UID-owned; no giant user document,
    no unbounded arrays in one doc):
      users/{uid}                          · public discovery profile ONLY
-     users/{uid}/days/{dateKey}           · mood, habits, reflectA entries
+     users/{uid}/days/{dateKey}           · rituals, reflectA entries
      users/{uid}/memories/{memoryId}
      users/{uid}/goals/{goalId}           · logs as subcollection by id
      users/{uid}/lifeEvents/{eventId}
@@ -30585,12 +30640,12 @@ var TLDData=(function(){
     },
     profile:{get:function(){return U;},cloudPath:function(uid){return 'users/'+uid;}},
     days:{key:function(dk){return dk;},cloudPath:function(uid,dk){return 'users/'+uid+'/days/'+dk;},
-      read:function(dk){return {mood:store.get('mood_'+dk,null),habits:store.get('habits_'+dk,null),
+      read:function(dk){return {habits:cleanRituals(store.get('habits_'+dk,null)),
         reflectA:store.get('reflectA_'+dk,null),reflect:store.get('reflect_'+dk,''),dotMessage:store.get('dotMessage_'+dk,null)};}},
     goals:ns('goal','goals'),
     memories:{all:function(){return (typeof memAll==='function')?memAll():store.get('memdots',[]);},
       cloudPath:function(uid,id){return 'users/'+uid+'/memories/'+id;}},
-    health:ns('health',null),
+
     lifeEvents:{all:function(){return store.get('lifeEvents',[]);},saveAll:function(a){return store.set('lifeEvents',a);},
       cloudPath:function(uid,id){return 'users/'+uid+'/lifeEvents/'+id;}},
     futureDots:{all:function(){try{return FutureDotStore.all();}catch(e){return [];}},
@@ -30631,13 +30686,13 @@ var TLDData=(function(){
       var days={};
       /* reflect_ included: a day whose ONLY record is an old-style reflection
          is still a day of this person's life, and must reach the cloud */
-      ['mood_','habits_','reflectA_','reflect_'].forEach(function(pre){
+      ['habits_','reflectA_','reflect_'].forEach(function(pre){
         try{for(var i=0;i<localStorage.length;i++){var k=localStorage.key(i);
-          if(k&&k.indexOf('tld_'+pre)===0)days[k.slice(4+pre.length)]=true;}}catch(e){}
+          if(k&&k.indexOf('tld_'+pre)===0)if(pre!=='habits_'||store.get(k.slice(4),null))days[k.slice(4+pre.length)]=true;}}catch(e){}
       });
       var hdays={};
       try{for(var j=0;j<localStorage.length;j++){var hk=localStorage.key(j);
-        if(hk&&hk.indexOf('tld_phabits_')===0)hdays[hk.slice(12)]=true;}}catch(e){}
+        if(hk&&hk.startsWith('tld_phabits_')&&Object.keys(store.get(hk.slice(4),{})).length)hdays[hk.slice(12)]=true;}}catch(e){}
       var goalNames={};
       try{
         Object.keys((typeof gmetaAll==='function'?gmetaAll():{})).forEach(function(n){goalNames[n]=1;});
@@ -30650,8 +30705,8 @@ var TLDData=(function(){
         lifeEvents:this.lifeEvents.all().length,futureDots:this.futureDots.all().length,
         reminders:((typeof rmAll==='function')?rmAll().length:0),
         healthDays:Object.keys(hdays),
-        healthDocs:3,                                   /* protection · physical · emergency */
-        medicalRecords:((typeof medAll==='function')?medAll().length:0),
+        healthDocs:1,
+
         legacyEntries:((typeof lgAll==='function')?lgAll().length:0),
         privateProfile:1,
         settings:['notif','theme','discoverable','dotshare_hidden_content'].filter(function(k){return store.get(k,null)!==null;}).length,
@@ -30699,6 +30754,13 @@ var TLDData=(function(){
     _up:function(coll,id,data){
       var db=TLDCloud.db(),uid=TLDCloud.uid();
       if(!db||!uid)return Promise.reject('not-ready');
+      if(retiredCloudPath(coll,id))return Promise.resolve();
+      if(coll==='health')data=safeShield(data);
+      if(coll==='healthDays'){data={v:safeTree(data?.v)};if(!Object.keys(data.v).length)return Promise.resolve();}
+      if(coll==='days'){data={...data};delete data.mood;data.habits=cleanRituals(data.habits);}
+      if(coll==='goals'&&data?.meta?.type==='fit')return Promise.resolve();
+      if(coll==='goals'&&data.logs){data={...data,logs:Object.fromEntries(Object.entries(data.logs).map(([k,v])=>[k,cleanGoalLog(v)]))};}
+      if(coll==='private'&&id==='profile'){data={...data};delete data.health;}
       var doc=this.cloudSafe(data);
       doc.updatedAt=TLDCloud.ts();
       var ref=db.collection('users').doc(uid).collection(coll).doc(String(id));
@@ -30806,9 +30868,9 @@ var TLDData=(function(){
         if(coll==='reminders'){var r=(typeof rmAll==='function'?rmAll():[]).filter(function(x){return x&&x.id===id;})[0];return r||null;}
         if(coll==='settings')return {v:store.get(id,null)};
         if(coll==='healthDays')return {v:store.get('phabits_'+id,null)||{}};
-        if(coll==='health'){var hm={protection:'shield',physical:'phys',emergency:'emergency'};
-          return store.get(hm[id]||id,null);}
-        if(coll==='medicalRecords'){var md=(typeof medAll==='function'?medAll():[]).filter(function(x){return x&&x.id===id;})[0];return md||null;}
+        if(coll==='health'&&id==='protection')return shieldGet();
+
+
         if(coll==='legacyEntries'){var lg=(typeof lgAll==='function'?lgAll():[]).filter(function(x){return x&&x.id===id;})[0];return lg||null;}
         if(coll==='private'&&id==='finalDot')return {text:store.get('legacy',''),updatedAtLocal:Date.now()};
         if(coll==='private'&&id==='misc')return this.miscPayload();
@@ -30823,6 +30885,7 @@ var TLDData=(function(){
       if(!db||!uid||!q.length||!current()){done(0);return;}
       var now=Date.now(),remain=[],jobs=[],flushed=0;
       q.forEach(function(item){
+        if(retiredCloudPath(item.collection,item.id))return;
         /* a life record is NEVER dropped. Past the normal threshold it simply
            waits longer (needs_retry, day-scale backoff) and is carried
            forward until it lands or the person deletes it. */
@@ -30839,8 +30902,8 @@ var TLDData=(function(){
             else if(c==='goals'){var gname=null,metas=(typeof gmetaAll==='function')?gmetaAll():{};
               for(var gk in metas)if(metas[gk]&&metas[gk].id===rid)gname=gk;
               gname?goalCloudSyncAsync(gname,fin):res();}
-            else if(c==='medicalRecords'){var mr=(typeof medAll==='function'?medAll():[]).filter(function(x){return x&&x.id===rid;})[0];
-              mr?medCloudSyncAsync(mr,fin):res();}
+
+
             else if(c==='legacyEntries'){var lr=(typeof lgAll==='function'?lgAll():[]).filter(function(x){return x&&x.id===rid;})[0];
               lr?legacyCloudSyncAsync(lr,fin):res();}
             else if(c==='futureDots'){var fr=(typeof FutureDotStore!=='undefined'?FutureDotStore.all():[]).filter(function(x){return x&&x.id===rid;})[0];
@@ -30965,15 +31028,15 @@ var TLDData=(function(){
     /* ── APP-211 · the collections that were still device-only ── */
     healthDayUpsert:function(dk){return this._up('healthDays',dk,{v:store.get('phabits_'+dk,null)||{}});},
     healthDocUpsert:function(which,data){return this._up('health',which,data||{});},
-    medicalUpsert:function(m){this._ensureId(m,'md');return this._up('medicalRecords',m.id,m);},
+
     legacyUpsert:function(e){this._ensureId(e,'lg');return this._up('legacyEntries',e.id,e);},
-    /* health/medical/legacy live sync \u00b7 local is already saved when these run */
+    /* Tree, safeguards and legacy sync \u00b7 local is already saved when these run */
     syncHealthDay:function(dk){this.sync('healthDays',dk,{v:store.get('phabits_'+dk,null)||{}});},
     syncHealthDoc:function(which){
-      var m={protection:'shield',physical:'phys',emergency:'emergency'};
-      this.sync('health',which,store.get(m[which]||which,{})||{});
+      if(which!=='protection')return;
+      this.sync('health',which,shieldGet());
     },
-    syncMedical:function(rec){if(rec&&rec.id)medCloudSync(rec);},
+
     syncLegacy:function(e){if(e&&e.id)this.sync('legacyEntries',e.id,e);},
     /* ── private/misc · SMALL bounded life state the inventory identified ──
        milestones: user-edited Life milestones — genuinely user-created, must
@@ -31075,7 +31138,7 @@ var TLDData=(function(){
         if(TLDTomb.has(coll,c.id))return;                /* deleted here, not yet there */
         var idx=byId[c.id];
         /* cloud refs become the fields the existing UI renders */
-        var mkind=(coll==='memories')?'memory':(coll==='medicalRecords')?'medical':
+        var mkind=(coll==='memories')?'memory':
                   (coll==='legacyEntries')?'legacy':(coll==='futureDots')?'future':null;
         tldApplyRefs(c,'photoRefs',mkind,c.id);
         tldApplyRefs(c,'mediaRefs',mkind,c.id);
@@ -31127,7 +31190,7 @@ var TLDData=(function(){
           if(!localTouched){                               /* a clean device */
             u.name=pr.name||u.name;u.dob=pr.dob||u.dob;
             if(pr.horizon)u.horizon=pr.horizon;
-            if(pr.health)u.health=pr.health;
+
             if(pr.mlid)u.mlid=pr.mlid;
             store.set('user',u);
             try{U=u;}catch(e){}
@@ -31142,7 +31205,7 @@ var TLDData=(function(){
             if(pr.name!==undefined&&pr.name!==null)u.name=pr.name;
             if(pr.dob!==undefined&&pr.dob!==null)u.dob=pr.dob;
             if(pr.horizon!==undefined)u.horizon=pr.horizon||'';
-            if(pr.health!==undefined&&pr.health!==null)u.health=pr.health;
+
             if(pr.mlid!==undefined&&pr.mlid!==null)u.mlid=pr.mlid;
             store.set('user',u);try{U=u;}catch(e){}
             TLDRev.acceptCloud('private','profile',pr);
@@ -31150,7 +31213,7 @@ var TLDData=(function(){
             /* not newer · fill only what this device has never had */
             var ch=false;
             if(!u.horizon&&pr.horizon){u.horizon=pr.horizon;ch=true;}
-            if(!u.health&&pr.health){u.health=pr.health;ch=true;}
+
             if(!u.mlid&&pr.mlid){u.mlid=pr.mlid;ch=true;}
             if(ch){store.set('user',u);try{U=u;}catch(e){}}
           }
@@ -31158,7 +31221,7 @@ var TLDData=(function(){
         });
       });
 
-      /* ── days · mood / habits / reflections, by LOCAL dateKey ── */
+      /* ── days · rituals / reflections, by LOCAL dateKey ── */
       part('days',function(cb){
         self._readColl(uid,'days',function(list,readOk){
           if(readOk===false){failed.push('days');cb(0);return;}
@@ -31166,15 +31229,15 @@ var TLDData=(function(){
           list.forEach(function(d){
             var dk=d.id;if(!dk)return;
             if(self._pending('days',dk))return;            /* unsynced local wins */
-            var haveLocal=(store.get('mood_'+dk,null)!==null)||!!store.get('habits_'+dk,null)||
+            var haveLocal=!!store.get('habits_'+dk,null)||
                           !!((store.get('reflectA_'+dk,null)||[]).length)||!!store.get('reflect_'+dk,'');
             /* a Day is ONE record: when the cloud copy is newer the whole day
                arrives together, never a hybrid of two versions */
             var cloudNewer=TLDRev.cloudTime(d)>TLDRev.get('days',dk);
             if(haveLocal&&!cloudNewer)return;              /* local is current */
             if(d.dotMessage!==undefined){store.set('dotMessage_'+dk,d.dotMessage||{words:'',feeling:''});n++;}
-            if(d.mood!==undefined&&d.mood!==null){store.set('mood_'+dk,d.mood);n++;}
-            if(d.habits){store.set('habits_'+dk,d.habits);n++;}
+
+            if(cleanRituals(d.habits)){store.set('habits_'+dk,cleanRituals(d.habits));n++;}
             if(Array.isArray(d.reflectA)&&d.reflectA.length){
               store.set('reflectA_'+dk,d.reflectA);
               store.set('reflect_'+dk,d.reflectA.map(function(e){return e.text;}).join(' \u00b7 '));
@@ -31191,7 +31254,7 @@ var TLDData=(function(){
        ['lifeEvents','lifeEvents',function(a){store.set('lifeEvents',a);}],
        ['futureDots','futureDots',function(a){store.set('futureDots',a);}],
        ['reminders','reminders',function(a){store.set('reminders',a);}],
-       ['medicalRecords','medlog',function(a){store.set('medlog',a);}],
+
        ['legacyEntries','legacyArchive',function(a){store.set('legacyArchive',a);}]
       ].forEach(function(spec){
         part(spec[0],function(cb){
@@ -31249,6 +31312,7 @@ var TLDData=(function(){
           });
           Object.keys(canon).forEach(function(_cn){
             var g=canon[_cn];
+            if(g.meta?.type==='fit')return;
             var nm=g.name;
             /* per-goal convergence: only THIS goal is touched, and only when
                the cloud copy is genuinely newer than the local revision */
@@ -31261,7 +31325,7 @@ var TLDData=(function(){
               meta[nm]=restoredMeta;n++;
             }
             if((!dots[nm]||gNewer)&&g.logs){                /* dateKey identity preserved */
-              var arr=Object.keys(g.logs).sort().map(function(k){return g.logs[k];});
+              var arr=Object.keys(g.logs).sort().map(function(k){return cleanGoalLog(g.logs[k]);});
               /* the goal's media refs index into THIS array — apply them here
                  so the photo lands in the exact field the Goal UI renders */
               tldApplyRefs({logs:arr,mediaRefs:g.mediaRefs||[]},'mediaRefs','goal',g.id);
@@ -31318,9 +31382,9 @@ var TLDData=(function(){
         },current);
       });
 
-      /* ── health · the three documents and the dated habit days ── */
+      /* Existing paths serve Protection and Tree records only. */
       part('health',function(cb){
-        var map={protection:'shield',physical:'phys',emergency:'emergency'},n=0,left=3;
+        var map={protection:'shield'},n=0,left=1;
         function fin(){if(--left===0)cb(n);}
         Object.keys(map).forEach(function(which){
           db.collection('users').doc(uid).collection('health').doc(which).get()
@@ -31330,7 +31394,7 @@ var TLDData=(function(){
               var v=sn.data()||{},key=map[which];
               var local=store.get(key,null);
               if(!local||self._cloudWins('health',which,v,local)){
-                store.set(key,v);
+                store.set(key,safeShield(v));
                 /* the accepted copy carries the SERVER's revision, so a later
                    comparison is cloud-vs-local, never cloud-vs-this-phone */
                 try{TLDRev.acceptCloud('health',which,v);}catch(e){}
@@ -31354,8 +31418,8 @@ var TLDData=(function(){
             var hNewer=TLDRev.cloudTime(d)>TLDRev.get('healthDays',dk);
             var haveLocal=!!store.get('phabits_'+dk,null);
             if(haveLocal&&!hNewer)return;                 /* local is current */
-            if(d.v){
-              store.set('phabits_'+dk,d.v);n++;
+            if(Object.keys(safeTree(d.v)).length){
+              store.set('phabits_'+dk,safeTree(d.v));n++;
               TLDRev.acceptCloud('healthDays',dk,d);      /* the SERVER's revision */
             }
           });
@@ -31468,7 +31532,7 @@ var TLDData=(function(){
       var jobs=[],required=[];
       function job(pr,isRequired){jobs.push(pr);if(isRequired!==false)required.push(pr);}
       try{
-        /* ── 1 · DAYS · mood, habits, reflection entries, keyed by LOCAL dateKey ── */
+        /* ── 1 · DAYS · rituals, reflection entries, keyed by LOCAL dateKey ── */
         this.migrationPlanCached().days.forEach(function(dk){job(self.dayUpsert(dk));});
 
         /* ── 2 · MEMORIES · ids persisted BEFORE upload; media really uploads ──
@@ -31544,31 +31608,31 @@ var TLDData=(function(){
           if(v!==null)job(self.settingUpsert(k,v));
         });
 
-        /* ── 8 · PRIVATE PROFILE · name, DOB, horizon, health baseline ── */
+        /* ── 8 · PRIVATE PROFILE · name, DOB, horizon ── */
         job(new Promise(function(res,rej){
           var r=TLDPrivate.ref();
           if(!r){res();return;}
           r.set(TLDPrivate.payload(),{merge:true}).then(res)['catch'](rej);
         }));
 
-        /* ── 9 · HEALTH · three private documents + every dated habit day ── */
-        var hmap={protection:'shield',physical:'phys',emergency:'emergency'};
+        /* Safeguards and Tree of Dots only */
+        var hmap={protection:'shield'};
         Object.keys(hmap).forEach(function(which){
           var hv=store.get(hmap[which],null);
           if(hv)job(self.healthDocUpsert(which,hv));
         });
         this.migrationPlanCached().healthDays.forEach(function(dk){job(self.healthDayUpsert(dk));});
 
-        /* ── 10 · MEDICAL · records; attachments must really reach Storage ── */
-        var meds=(typeof medAll==='function')?medAll():[],medChanged=false;
-        meds.forEach(function(m){if(m&&!m.id){self._ensureId(m,'md');medChanged=true;}});
-        if(medChanged&&typeof medSetAll==='function')medSetAll(meds);
-        meds.forEach(function(m){
-          if(!m)return;
-          job(new Promise(function(res,rej){
-            medCloudSyncAsync(m,function(r){(r&&r.ok)?res():rej('medical-media');});
-          }));
-        });
+
+
+
+
+
+
+
+
+
+
 
         /* ── 11 · LEGACY / FINAL DOT · a person's last words belong on more
            than one device ── */
@@ -31616,14 +31680,14 @@ var TLDData=(function(){
    Enumerated from the real store.get/store.set call sites, not assumed.
 
    A · CLOUD CANONICAL (private, UID-owned, migrated AND hydrated)
-     user(name/dob/horizon/health baseline)   → users/{uid}/private/profile
-     mood_{d} habits_{d} reflect_{d} reflectA_{d} → users/{uid}/days/{d}
+     user(name/dob/horizon)   → users/{uid}/private/profile
+     habits_{d} reflect_{d} reflectA_{d} → users/{uid}/days/{d}
      memdots → memories/*        lifeEvents → lifeEvents/*
      gmeta gdots lifepaths extraGoals goalDone gfocus → goals/*  (one doc/goal)
      futureDots → futureDots/*   reminders → reminders/*
-     phabits_{d} → healthDays/{d}
-     shield → health/protection  phys → health/physical  emergency → health/emergency
-     medlog → medicalRecords/*   legacyArchive → legacyEntries/*
+     phabits_{d} (Tree moments only) → healthDays/{d}
+     shield (safeguards only) → health/protection
+     legacyArchive → legacyEntries/*
      legacy (Final Dot text) + legacyDraft → private/finalDot
      milestones nudges circle presence journal → private/misc (bounded)
    B · LOCAL CACHE OF CLOUD  dotex_recv dotex_sent (dotExchanges is canonical)
@@ -31704,8 +31768,8 @@ function tldMediaRefs(rec,fields,kind,id,done){
   var refs=known.slice(),jobs=[];
   pend.forEach(function(item){
     jobs.push(new Promise(function(res){
-      var up=(kind==='medical')?function(b,cb){TLDStorage.uploadMedicalFile(b,cb,item.mediaId,id);}
-            :(kind==='goal')?function(b,cb){TLDStorage.uploadGoalPhoto(id,b,cb,item.mediaId);}
+
+            var up=(kind==='goal')?function(b,cb){TLDStorage.uploadGoalPhoto(id,b,cb,item.mediaId);}
             :(kind==='legacy')?function(b,cb){TLDStorage.uploadLegacyMedia(id,b,cb,item.mediaId);}
             :(kind==='milestone')?function(b,cb){TLDStorage.uploadMilestoneMedia(id,b,cb,item.mediaId);}
             :(kind==='future')?function(b,cb){TLDStorage.uploadFutureDotMedia(id,b,cb,item.mediaId);}
@@ -31818,27 +31882,27 @@ function milestoneCloudSyncMiscAsync(payload,done){
     });
   }catch(e){done({ok:false});}
 }
-/* ── Medical · private records, attachments through Storage ── */
-function medCloudSync(rec){medCloudSyncAsync(rec,function(){});}
-function medCloudSyncAsync(rec,done){
-  done=done||function(){};
-  try{
-    if(typeof TLDData==='undefined'||TLDData.modeName()!=='firebase'||!rec||!rec.id){done({ok:true});return;}
-    TLDRev.touch('medicalRecords',rec.id);
-    tldMediaRefs(rec,['attachments'],'medical',rec.id,function(m){
-      var out={};for(var k in rec)out[k]=rec[k];
-      out.attachmentRefs=m.refs;
-      out.syncState=m.ok?'synced':'partial';
-      out.updatedAtLocal=Date.now();
-      TLDData._up('medicalRecords',rec.id,out).then(function(){
-        if(!m.ok)TLDData.queue('media','medicalRecords',rec.id,'transient');
-        done({ok:m.ok});
-      })['catch'](function(e){
-        TLDData.queueErr('medicalRecords',rec.id,'upsert',e);done({ok:false});
-      });
-    });
-  }catch(e){done({ok:false});}
-}
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
 /* ── Legacy · the Final Dot archive, with its media ── */
 function legacyCloudSync(e){legacyCloudSyncAsync(e,function(){});}
 function legacyCloudSyncAsync(rec,done){
@@ -31921,7 +31985,7 @@ var TLDPrivate={
     var u=U||{};
     return {schema:2,
       name:u.name||null,dob:u.dob||null,horizon:u.horizon||null,
-      health:u.health||null,                      /* the onboarding health baseline */
+
       mlid:u.mlid||null,
       createdAtLocal:store.get('memberSince',null),
       updatedAtLocal:Date.now(),updatedAt:TLDCloud.ts()};
@@ -31947,7 +32011,7 @@ var TLDPrivate={
       TLDData.queueErr('private','profile','upsert',e);
     });
   },
-  /* DOB, horizon and the health baseline come back BEFORE the app decides
+  /* DOB, horizon and the profile details come back BEFORE the app decides
      whether this person needs onboarding. */
   pull:function(done){
     done=done||function(){};
@@ -31955,7 +32019,7 @@ var TLDPrivate={
     if(!r){done(null);return;}
     r.get().then(function(sn){
       if(!sn.exists){done(null,true);return;}     /* genuinely no cloud profile */
-      done(sn.data()||null,true);
+      done(cleanLocal('user',sn.data()||null),true);
     })['catch'](function(e){
       TLDLog.warn('private profile read',(e&&e.code)||'');
       done(null,false);                            /* UNREAD — not "absent" */
@@ -32031,7 +32095,7 @@ var TLDRev={
 function refreshRuntimeMirrorsFromStore(){
   try{
     var k=todayKey();
-    var HAB={sleep:false,move:false,read:false,breathe:false,water:false};
+    var HAB={read:false,write:false,learn:false,create:false,connect:false};
 
     var restoredUser=store.get('user',null);
     if(restoredUser)U=restoredUser;          /* never blank a live user */
@@ -32041,7 +32105,7 @@ function refreshRuntimeMirrorsFromStore(){
     var restoredHabits=store.get('habits_'+k,null);
     habits=(restoredHabits&&typeof restoredHabits==='object')
       ?restoredHabits
-      :{sleep:false,move:false,read:false,breathe:false,water:false};
+      :{read:false,write:false,learn:false,create:false,connect:false};
 
     var restoredJournal=store.get('journal',[]);
     journal=Array.isArray(restoredJournal)?restoredJournal.slice():[];
@@ -32361,7 +32425,7 @@ var TLDStorage=(function(){
   function path(uid,kind,id,name){
     /* Legacy has its own home — it must never live under dotshare/ */
     var P={avatar:'users/'+uid+'/avatar/',memory:'users/'+uid+'/memories/'+id+'/',
-      goal:'users/'+uid+'/goals/'+id+'/',medical:'users/'+uid+'/medical/'+id+'/',
+      goal:'users/'+uid+'/goals/'+id+'/',
       future:'users/'+uid+'/futureDots/'+id+'/',legacy:'users/'+uid+'/legacy/'+id+'/',
       milestone:'users/'+uid+'/milestones/'+id+'/',
       dotshare:'users/'+uid+'/dotshare/'+id+'/'};
@@ -32392,7 +32456,7 @@ var TLDStorage=(function(){
     var mt=(blob&&blob.type)||'';
     var cat=/^audio\//i.test(mt)?'voice'
            :(/^image\//i.test(mt)?'image'
-           :(kind==='medical'||kind==='goal')?'file':'image');
+           :(kind==='goal')?'file':'image');
     var v=validate(blob,cat);
     if(!v.ok){done(v);return;}
     var st=TLDCloud.storage(),uid=TLDCloud.uid();
@@ -32416,7 +32480,7 @@ var TLDStorage=(function(){
     uploadAvatar:function(b,done){upload('avatar',null,b,done,'avatar');},
     uploadMemoryPhoto:function(id,b,done,mediaId){upload('memory',id,b,done,mediaId);},
     uploadGoalPhoto:function(id,b,done,mediaId){upload('goal',id,b,done,mediaId);},
-    uploadMedicalFile:function(b,done,mediaId,recId){upload('medical',recId||'misc',b,done,mediaId);},
+
     /* the 4th argument was being dropped, so every retry minted a NEW random
        object path — the exchange id stayed stable but Storage collected
        orphans. Forwarded now: same exchange → same mediaId → same object. */
@@ -32558,7 +32622,7 @@ function tldHasLocalLife(){
     if((store.get('memdots',[])||[]).length)return true;
     if((store.get('lifeEvents',[])||[]).length)return true;
     if((store.get('futureDots',[])||[]).length)return true;
-    if((store.get('medlog',[])||[]).length)return true;
+
     if((store.get('legacyArchive',[])||[]).length)return true;
     if(Object.keys(store.get('gmeta',{})||{}).length)return true;
     for(var i=0;i<localStorage.length;i++){
@@ -33041,7 +33105,7 @@ html[data-theme] body button.life-entry {
 <script id="mld-legal-script">
 (function(){
 'use strict';
-var docs={"about":["About My Last Dot","<p>My Last Dot gives each day a place on your timeline. Keep a line or a voice from today, preserve a Memory Dot, or share a Dot with someone who made the day matter.</p><p>In Protection, light the moments you lived on your Tree of Dots and record safeguards for your circle. Goals tracks the milestones you choose. Coach Dot helps you revisit your entries.</p><p>Version: December 2026<br>Website: <a href=\"https://mylastdot.com\">mylastdot.com</a><br>Contact: <a href=\"mailto:mylastdot9403@gmail.com\">mylastdot9403@gmail.com</a></p>"],"privacy":["Privacy Policy","<p>My Last Dot · Updated 18 December 2026</p><h3>Information you provide</h3><p>Depending on the features you use, the app processes your name, date of birth, chosen timeline horizon, account identifiers and login information. You can add memories, messages, photos, audio, attachments, milestones, goals and moods. The Tree of Dots records moments you choose to mark, such as talking with family, meeting a friend or taking a new step. In the Protection Vault, you can record your family or nominee choices, which safeguards you have in place (such as insurance or an emergency fund), and whom you select for each safeguard. Phone sign-in, when enabled, processes your phone number through the authentication provider.</p><h3>Why it is used</h3><p>This information supports your timeline, saved entries, account access, supported cross-device syncing, sharing with chosen recipients, reminders and personal summaries. Your selected moments light up your tree. Coach uses the moments you mark and their dates to suggest reconnecting. An unmarked day means there is no entry. The Tree of Dots does not check your calls or messages to decide whether you spoke to someone. Your safeguard and family selections are used to display your Protection circle and score. Do not upload information about another person without their permission or another appropriate basis.</p><h3>Device and cloud storage</h3><p>Device-only entries are stored in this browser. A backup file contains local entries and settings and can include links to online media. Anyone with the file may be able to read its contents. Clearing browser data, changing devices or uninstalling may remove local information. Signed-in features use Google Firebase Authentication, Firestore and Storage to process account information, supported entries and uploaded media. Some data may remain only on the current device until sync succeeds. Online services also receive technical connection information, such as IP address, when contacted.</p><h3>Sharing and service providers</h3><p>Profile discovery is on by default. Other signed-in My Last Dot users can search for your profile and see your display name and My Last Dot ID. You can turn off profile discovery in Settings.</p><p>Dots you deliberately send can be viewed by their recipients. Recipients may save, export or forward copies. Sharing a Tree of Dots picture includes the date, the symbols of the moments you marked, their positions and the count. A Today’s Connections picture can reveal the connections shown on the card. You choose whether to share the picture or keep a downloaded copy. External sharing hands content to the application you choose, whose privacy practices then apply. Firebase and other resources loaded by the app process information necessary to provide their services. See <a href=\"https://policies.google.com/privacy\" target=\"_blank\" rel=\"noopener\">Google’s Privacy Policy</a>. A downloaded or forwarded copy may remain outside our control after you remove the original.</p><h3>Permissions</h3><p>Camera and microphone access support media you choose to capture. File selection supports attachments you choose. Notification permission supports reminders. Coach voice input uses browser speech recognition, which may send audio to the browser provider for transcription. Spoken replies use device or browser speech services. Coach summaries use recorded app activity. If an online Coach endpoint is configured, your questions, conversation and recorded activity summary are sent to that service to produce a reply. You may decline or revoke permissions in device settings; affected features may then be unavailable.</p><h3>Sign-in, delivery and Future Dot voice</h3><p>Google sign-in and phone verification use Firebase Authentication. Phone numbers used for verification are sent to and stored by Google for spam and abuse prevention. Android push delivery uses Firebase Cloud Messaging and a device registration token linked to the signed-in account. The app schedules supported reminders on the device. Future Dot introductions and promise captions use your device or browser speech service, which may use its provider’s online voices. The promise reads the character’s scripted reply. Microphone recording starts when you choose to record.</p><h3>Android alerts</h3><p>With notifications enabled, My Last Dot stores an installation identifier, push token, time zone and delivery preference with your account in Firebase. Firebase Cloud Messaging delivers Dot Share and invitation alerts. The phone schedules reminders and focus chimes locally. Alerts may appear on your lock screen. Turn off notifications in Settings to cancel local reminders and request removal of this phone’s registration, or use your device controls.</p><h3>Security</h3><p>Keep your device and account secure. Cloud access controls must protect account data, and secure connections are used for supported online services. This app does not claim end-to-end encryption. No storage system can guarantee absolute security or permanent preservation.</p><h3>Retention and deletion</h3><p>Earlier versions let you enter body measurements, health answers, medical records and emergency-contact details. Removing those screens does not automatically erase entries you previously saved. Local entries remain until removed or local storage is cleared. Cloud entries remain until deleted through a supported feature or processed account-deletion request. Signed-in users can request deletion in Settings. Use Account &amp; data deletion to request assistance. For the status of a deletion request or questions about retained copies, contact the support address below. Removing the app or clearing this device does not delete the cloud account.</p><h3>Your choices and contact</h3><p>Use the app’s editing and backup controls to manage your entries. For privacy questions, access/correction requests or deletion, contact <a href=\"mailto:mylastdot9403@gmail.com\">mylastdot9403@gmail.com</a>. Never email passwords, OTPs or medical attachments with an initial request.</p><h3>Changes</h3><p>Material changes to these practices must be reflected here before the relevant functionality is introduced.</p>"],"terms":["Terms of Use","<p>My Last Dot · Updated 15 November 2026</p><p>Use My Last Dot for reflection, personal records and respectful connections. You are responsible for the content you upload and must have the necessary rights and permission to share it.</p><h3>Respect other people</h3><p>Do not upload or send unlawful content, child sexual abuse material, threats, harassment, hate, scams, impersonation, non-consensual intimate images, or another person’s private information without permission. Do not spam, evade access controls or interfere with the service.</p><h3>Your content</h3><p>You retain your rights in your content. You permit the service to store, process and transmit it only as needed to provide features you choose, subject to the Privacy Policy. Send only to intended recipients and check attachments before sharing. Recipients can keep copies.</p><h3>Reports</h3><p>Use Report a problem or shared Dot to contact support with the relevant user ID, Dot reference and reason. Do not include unnecessary sensitive material. Reports need human review; sending an email does not automatically remove content or block a person.</p><h3>Timeline and personal records</h3><p>Your timeline displays a 100-year view for reflection, not a prediction of lifespan. Protection entries record your own choices. Confirm insurance details with your provider. Reminders depend on your device and settings. Keep a separate copy of important entries.</p><h3>Account and service</h3><p>You may stop using the service and request account deletion. Access may be restricted for misuse following review. Features may change; no promise of perpetual availability or storage is made. Nothing here removes rights that cannot lawfully be excluded.</p><p>Contact: mylastdot9403@gmail.com</p>"],"disclaimers":["Timeline & Protection guide","<h3>Reading your timeline</h3><p>Each dot is one day. Ash dots mark days lived, the yellow Living Dot is today, and purple dots are days ahead. The timeline uses a 100-year view for reflection, not a prediction of lifespan. Past memories remain available regardless of this view.</p><h3>Your Protection circle</h3><p>Use the Protection Vault to record safeguards and the people you had in mind. The Protection Score counts four choices: health insurance, term insurance, an emergency fund and a nominee. A saved choice is your own record. Check policy details directly with your insurer.</p><h3>Your Tree of Dots</h3><p>Tap a moment you lived today to light a green dot with its symbol. Tap again to clear it. Share saves or sends a picture of the tree you see.</p><h3>Goals and Coach Dot</h3><p>Tap a dot above its milestone number to open that step. Mark it complete to turn the dot gold. In Coach, My life journey shows what you have recorded and where to go next.</p>"],"deletion":["Account & data deletion","<p>You can request deletion of your My Last Dot account and associated cloud entries, media and account information by email.</p><p><strong>Sign in to delete your account in Settings, or request deletion by email.</strong> Opening an email does not submit the request or delete anything. Send it from your registered email where possible; support must verify ownership and confirm completion. Do not send your password, OTP or identity document in the initial email.</p><p><a class=\"mld-action\" href=\"mailto:mylastdot9403@gmail.com?subject=My%20Last%20Dot%20account%20deletion%20request&amp;body=Please%20delete%20my%20My%20Last%20Dot%20account%20and%20associated%20data.%0AMy%20account%20email%20or%20My%20Last%20Dot%20ID%3A%20%0APlease%20confirm%20ownership%20verification%2C%20processing%20time%20and%20any%20retention%20exceptions.\">Compose deletion request</a></p><p>If no email app opens, write to <strong>mylastdot9403@gmail.com</strong> with subject “My Last Dot account deletion request”.</p><p>Keep a backup first if you need one. Clearing local data or uninstalling does not delete cloud data. Copies already saved by recipients may remain with them. Support must explain any necessary retention and backup-removal timeline.</p><p>For a phone-only account, include your My Last Dot ID or registered phone number and a contact email where support can reply. We will verify account ownership before acting.</p>"],"support":["Help & report a problem","<p>Contact <a href=\"mailto:mylastdot9403@gmail.com\">mylastdot9403@gmail.com</a>.</p><p>For an app issue, include your device, app version and steps to reproduce it. For an unwanted Dot, include the sender’s My Last Dot ID, approximate date, Dot reference if available and a short explanation.</p><p><a class=\"mld-action\" href=\"mailto:mylastdot9403@gmail.com?subject=My%20Last%20Dot%20content%20report&amp;body=Sender%20ID%3A%20%0ADot%20reference%20or%20date%3A%20%0AReason%3A%20\">Compose content report</a></p><p>You must send the email yourself. No report is submitted by opening this screen. Do not send passwords, OTPs or unnecessary personal/medical information. This support route is not an emergency service.</p>"],"licences":["Licences & credits","<p>My Last Dot uses third-party software and assets. Their notices remain applicable; no ownership is claimed over third-party materials.</p><p>The source includes notices for URW font material (AGPL-3 with a stated font exception), appstream material (CC-BY-4.0), and related package material. The original notices are retained with this build. The release publisher must verify the licence obligations for each asset actually distributed before publishing.</p>"]};
+var docs={"about":["About My Last Dot","<p>My Last Dot gives each day a place on your timeline. Keep a line or a voice from today, preserve a Memory Dot, or share a Dot with someone who made the day matter.</p><p>In Protection, light the moments you lived on your Tree of Dots and record safeguards for your circle. Goals tracks the milestones you choose. Coach Dot helps you revisit your entries.</p><p>Version: December 2026<br>Website: <a href=\"https://mylastdot.com\">mylastdot.com</a><br>Contact: <a href=\"mailto:mylastdot9403@gmail.com\">mylastdot9403@gmail.com</a></p>"],"privacy":["Privacy Policy","<p>My Last Dot · Updated 23 December 2026</p><h3>Information you provide</h3><p>Depending on the features you use, the app processes your name, date of birth, chosen timeline horizon, account identifiers and login information. You can add memories, messages, photos, audio, attachments, milestones and goals. The optional Today mood emoji stays on this device and may be lost when you clear local data. Coach Dot does not score your mood. Your written reflections, shared messages and any emojis you include in them can sync. The Tree of Dots records moments you choose to mark, such as talking with family, meeting a friend or taking a new step. In the Protection Vault, you can record your family or nominee choices, which safeguards you have in place (such as insurance or an emergency fund), and whom you select for each safeguard. Phone sign-in, when enabled, processes your phone number through the authentication provider.</p><h3>Why it is used</h3><p>This information supports your timeline, saved entries, account access, supported cross-device syncing, sharing with chosen recipients, reminders and personal summaries. Your selected moments light up your tree. Coach uses the moments you mark and their dates to suggest reconnecting. An unmarked day means there is no entry. The Tree of Dots does not check your calls or messages to decide whether you spoke to someone. Your safeguard and family selections are used to display your Protection circle and score. Do not upload information about another person without their permission or another appropriate basis.</p><h3>Device and cloud storage</h3><p>Device-only entries are stored in this browser. A backup file contains local entries and settings and can include links to online media. Anyone with the file may be able to read its contents. Clearing browser data, changing devices or uninstalling may remove local information. Signed-in features use Google Firebase Authentication, Firestore and Storage to process account information, supported entries and uploaded media. Some data may remain only on the current device until sync succeeds. Online services also receive technical connection information, such as IP address, when contacted.</p><h3>Sharing and service providers</h3><p>Profile discovery is on by default. Other signed-in My Last Dot users can search for your profile and see your display name and My Last Dot ID. You can turn off profile discovery in Settings.</p><p>Dots you deliberately send can be viewed by their recipients. Recipients may save, export or forward copies. Sharing a Tree of Dots picture includes the date, the symbols of the moments you marked, their positions and the count. A Today’s Connections picture can reveal the connections shown on the card. You choose whether to share the picture or keep a downloaded copy. External sharing hands content to the application you choose, whose privacy practices then apply. Firebase and other resources loaded by the app process information necessary to provide their services. See <a href=\"https://policies.google.com/privacy\" target=\"_blank\" rel=\"noopener\">Google’s Privacy Policy</a>. A downloaded or forwarded copy may remain outside our control after you remove the original.</p><h3>Permissions</h3><p>Camera and microphone access support media you choose to capture. File selection supports attachments you choose. Notification permission supports reminders. Coach voice input uses browser speech recognition, which may send audio to the browser provider for transcription. Spoken replies use device or browser speech services. Coach summaries use recorded app activity. Typed Coach questions are answered locally. This version does not send the conversation to a Coach server. You may decline or revoke permissions in device settings; affected features may then be unavailable.</p><h3>Sign-in, delivery and Future Dot voice</h3><p>Google sign-in and phone verification use Firebase Authentication. Phone numbers used for verification are sent to and stored by Google for spam and abuse prevention. Android push delivery uses Firebase Cloud Messaging and a device registration token linked to the signed-in account. The app schedules supported reminders on the device. Future Dot introductions and promise captions use your device or browser speech service, which may use its provider’s online voices. The promise reads the character’s scripted reply. Microphone recording starts when you choose to record.</p><h3>Android alerts</h3><p>With notifications enabled, My Last Dot stores an installation identifier, push token, time zone and delivery preference with your account in Firebase. Firebase Cloud Messaging delivers Dot Share and invitation alerts. The phone schedules reminders and focus chimes locally. Alerts may appear on your lock screen. Turn off notifications in Settings to cancel local reminders and request removal of this phone’s registration, or use your device controls.</p><h3>Security</h3><p>Keep your device and account secure. Cloud access controls must protect account data, and secure connections are used for supported online services. This app does not claim end-to-end encryption. No storage system can guarantee absolute security or permanent preservation.</p><h3>Retention and deletion</h3><p>Earlier versions let you enter body measurements, health answers, medical records and emergency-contact details. This version stops tracking fitness and syncing those legacy health entries and daily mood choices. Existing records, including older mood entries, are not automatically erased. Local entries remain until removed or local storage is cleared. Cloud entries remain until deleted through a supported feature or processed account-deletion request. Signed-in users can request deletion in Settings. Use Account &amp; data deletion to request assistance. For the status of a deletion request or questions about retained copies, contact the support address below. Removing the app or clearing this device does not delete the cloud account.</p><h3>Your choices and contact</h3><p>Use the app’s editing and backup controls to manage your entries. For privacy questions, access/correction requests or deletion, contact <a href=\"mailto:mylastdot9403@gmail.com\">mylastdot9403@gmail.com</a>. Never email passwords, OTPs or medical attachments with an initial request.</p><h3>Changes</h3><p>Material changes to these practices must be reflected here before the relevant functionality is introduced.</p>"],"terms":["Terms of Use","<p>My Last Dot · Updated 15 November 2026</p><p>Use My Last Dot for reflection, personal records and respectful connections. You are responsible for the content you upload and must have the necessary rights and permission to share it.</p><h3>Respect other people</h3><p>Do not upload or send unlawful content, child sexual abuse material, threats, harassment, hate, scams, impersonation, non-consensual intimate images, or another person’s private information without permission. Do not spam, evade access controls or interfere with the service.</p><h3>Your content</h3><p>You retain your rights in your content. You permit the service to store, process and transmit it only as needed to provide features you choose, subject to the Privacy Policy. Send only to intended recipients and check attachments before sharing. Recipients can keep copies.</p><h3>Reports</h3><p>Use Report a problem or shared Dot to contact support with the relevant user ID, Dot reference and reason. Do not include unnecessary sensitive material. Reports need human review; sending an email does not automatically remove content or block a person.</p><h3>Timeline and personal records</h3><p>Your timeline displays a 100-year view for reflection, not a prediction of lifespan. Protection entries record your own choices. Confirm insurance details with your provider. Reminders depend on your device and settings. Keep a separate copy of important entries.</p><h3>Account and service</h3><p>You may stop using the service and request account deletion. Access may be restricted for misuse following review. Features may change; no promise of perpetual availability or storage is made. Nothing here removes rights that cannot lawfully be excluded.</p><p>Contact: mylastdot9403@gmail.com</p>"],"disclaimers":["Timeline & Protection guide","<h3>Reading your timeline</h3><p>Each dot is one day. Ash dots mark days lived, the yellow Living Dot is today, and purple dots are days ahead. The timeline uses a 100-year view for reflection, not a prediction of lifespan. Past memories remain available regardless of this view.</p><h3>Your Protection circle</h3><p>Use the Protection Vault to record safeguards and the people you had in mind. The Protection Score counts four choices: health insurance, term insurance, an emergency fund and a nominee. A saved choice is your own record. Check policy details directly with your insurer.</p><h3>Your Tree of Dots</h3><p>Tap a moment you lived today to light a green dot with its symbol. Tap again to clear it. Share saves or sends a picture of the tree you see.</p><h3>Goals and Coach Dot</h3><p>Tap a dot above its milestone number to open that step. Mark it complete to turn the dot gold. In Coach, My life journey shows what you have recorded and where to go next.</p>"],"deletion":["Account & data deletion","<p>You can request deletion of your My Last Dot account and associated cloud entries, media and account information by email.</p><p><strong>Sign in to delete your account in Settings, or request deletion by email.</strong> Opening an email does not submit the request or delete anything. Send it from your registered email where possible; support must verify ownership and confirm completion. Do not send your password, OTP or identity document in the initial email.</p><p><a class=\"mld-action\" href=\"mailto:mylastdot9403@gmail.com?subject=My%20Last%20Dot%20account%20deletion%20request&amp;body=Please%20delete%20my%20My%20Last%20Dot%20account%20and%20associated%20data.%0AMy%20account%20email%20or%20My%20Last%20Dot%20ID%3A%20%0APlease%20confirm%20ownership%20verification%2C%20processing%20time%20and%20any%20retention%20exceptions.\">Compose deletion request</a></p><p>If no email app opens, write to <strong>mylastdot9403@gmail.com</strong> with subject “My Last Dot account deletion request”.</p><p>Keep a backup first if you need one. Clearing local data or uninstalling does not delete cloud data. Copies already saved by recipients may remain with them. Support must explain any necessary retention and backup-removal timeline.</p><p>For a phone-only account, include your My Last Dot ID or registered phone number and a contact email where support can reply. We will verify account ownership before acting.</p>"],"support":["Help & report a problem","<p>Contact <a href=\"mailto:mylastdot9403@gmail.com\">mylastdot9403@gmail.com</a>.</p><p>For an app issue, include your device, app version and steps to reproduce it. For an unwanted Dot, include the sender’s My Last Dot ID, approximate date, Dot reference if available and a short explanation.</p><p><a class=\"mld-action\" href=\"mailto:mylastdot9403@gmail.com?subject=My%20Last%20Dot%20content%20report&amp;body=Sender%20ID%3A%20%0ADot%20reference%20or%20date%3A%20%0AReason%3A%20\">Compose content report</a></p><p>You must send the email yourself. No report is submitted by opening this screen. Do not send passwords, OTPs or unnecessary personal/medical information. This support route is not an emergency service.</p>"],"licences":["Licences & credits","<p>My Last Dot uses third-party software and assets. Their notices remain applicable; no ownership is claimed over third-party materials.</p><p>The source includes notices for URW font material (AGPL-3 with a stated font exception), appstream material (CC-BY-4.0), and related package material. The original notices are retained with this build. The release publisher must verify the licence obligations for each asset actually distributed before publishing.</p>"]};
 function accountDeletionPanel(dialog) {
   var auth = window.firebase && firebase.apps.length && firebase.auth();
   var user = auth && auth.currentUser;
